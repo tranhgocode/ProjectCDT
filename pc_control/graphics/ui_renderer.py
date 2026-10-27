@@ -56,7 +56,7 @@ class UIRenderer:
             self.surface = pygame.Surface(logical_size, pygame.SRCALPHA, 32)
 
         self.surface.fill((0, 0, 0, 0))
-        self._draw_appbar(layout)
+        self._draw_appbar(layout, comm_bar)
         pixels_per_unit = self._draw_map(
             layout.map,
             safe_radius,
@@ -77,12 +77,15 @@ class UIRenderer:
         self._upload_and_draw(width, height, framebuffer_width, framebuffer_height)
         return pixels_per_unit
 
-    def _draw_appbar(self, layout):
+    def _draw_appbar(self, layout, comm_bar=None):
         pygame.draw.rect(self.surface, (249, 251, 251), self._pygame_rect(layout.appbar))
         pygame.draw.line(self.surface, (207, 219, 220), (0, layout.appbar.bottom - 1),
                          (layout.appbar.width, layout.appbar.bottom - 1))
         self._text("ProjectCDT  ·  ROBOT WORKSPACE", (18, 11), self.font_title, (26, 49, 59))
-        mode = "SIMULATION ONLY  ·  USB MODE SEPARATE"
+        if comm_bar is not None and comm_bar.connected:
+            mode = f"USB CONNECTED  ·  {comm_bar.selected_port} @ {DEFAULT_BAUD}"
+        else:
+            mode = "SIMULATION ONLY  ·  NOT CONNECTED"
         mode_surface = self.font_small.render(mode, True, (22, 96, 75))
         self.surface.blit(mode_surface, (layout.appbar.right - mode_surface.get_width() - 16, 13))
 
@@ -441,17 +444,30 @@ class UIRenderer:
             self.font_small,
             (57, 81, 91),
         )
+        connected = comm_bar.connected
         pygame.draw.circle(
             self.surface,
-            (120, 132, 138),
+            (38, 148, 105) if connected else (120, 132, 138),
             (geometry.status_led.centerx, geometry.status_led.centery),
             5,
         )
+        status_text = (
+            f"CONNECTED  ·  {comm_bar.selected_port} @ {DEFAULT_BAUD}"
+            if connected
+            else "NOT CONNECTED"
+        )
         self._text(
-            "NOT CONNECTED",
+            status_text,
             (geometry.status_text.x, geometry.status_text.y),
             self.font_small,
             (92, 111, 119),
+        )
+        self._draw_button(
+            geometry.connect_button,
+            "DISCONNECT" if connected else "CONNECT",
+            enabled=connected or comm_bar.selected_port is not None,
+            selected=connected,
+            small=True,
         )
         if comm_bar.dropdown_open and comm_bar.ports:
             self._draw_dropdown_list(comm_bar)

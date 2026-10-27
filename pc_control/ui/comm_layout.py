@@ -15,6 +15,7 @@ class CommBarGeometry:
     bar: pygame.Rect
     caption: pygame.Rect
     port_dropdown: pygame.Rect
+    connect_button: pygame.Rect
     baud_label: pygame.Rect
     status_led: pygame.Rect
     status_text: pygame.Rect
@@ -33,6 +34,12 @@ def calculate_comm_geometry(bar_rect):
 
     caption = pygame.Rect(x, top, 120, 14)
     dropdown = pygame.Rect(x, caption.bottom + 4, 132, 22)
+    connect_button = pygame.Rect(
+        dropdown.right + 6,
+        dropdown.y,
+        max(1, x + CONNECTION_WIDTH - 6 - dropdown.right - 6),
+        22,
+    )
     baud = pygame.Rect(x, dropdown.bottom + 4, 120, 14)
     led = pygame.Rect(x, bottom - 10, 10, 10)
     status_text = pygame.Rect(
@@ -56,6 +63,7 @@ def calculate_comm_geometry(bar_rect):
         bar,
         caption,
         dropdown,
+        connect_button,
         baud,
         led,
         status_text,

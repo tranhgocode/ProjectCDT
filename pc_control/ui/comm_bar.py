@@ -10,8 +10,10 @@ from dataclasses import dataclass
 import time
 
 import pygame
+import serial
 from serial.tools import list_ports
 
+from comm import RobotSerial
 from ui.comm_layout import (
     DROPDOWN_ITEM_HEIGHT,
     calculate_comm_geometry,
@@ -38,19 +40,31 @@ def _default_port_lister():
     return [port.device for port in list_ports.comports()]
 
 
+def _default_serial_factory(port, baud):
+    return RobotSerial(port, baud=baud)
+
+
 def _timestamp(epoch_seconds):
     return time.strftime("%H:%M:%S", time.localtime(epoch_seconds))
 
 
 class CommBar:
-    def __init__(self, bar_rect, port_lister=_default_port_lister, clock=time.time):
+    def __init__(
+        self,
+        bar_rect,
+        port_lister=_default_port_lister,
+        clock=time.time,
+        serial_factory=_default_serial_factory,
+    ):
         self.geometry = calculate_comm_geometry(bar_rect)
         self.port_lister = port_lister
         self.clock = clock
+        self.serial_factory = serial_factory
         self.ports: tuple[str, ...] = ()
         self.selected_index = None
         self.dropdown_open = False
         self.connected = False
+        self.link = None
         self.scroll_offset = 0
         self.log: deque[LogEntry] = deque(maxlen=LOG_CAPACITY)
 
@@ -90,6 +104,39 @@ class CommBar:
             max(newest_pinned, self.scroll_offset + int(lines)), oldest_visible
         )
 
+    def connect(self):
+        """Open the selected port through RobotSerial; stay offline on error."""
+        if self.connected:
+            return False
+        if self.selected_port is None:
+            self.add_log(INFO, "Select a serial port before connecting.")
+            return False
+        try:
+            link = self.serial_factory(self.selected_port, DEFAULT_BAUD)
+            link.open()
+        except serial.SerialException as error:
+            self.add_log(INFO, f"Connect failed: {error}")
+            self.connected = False
+            self.link = None
+            return False
+        self.link = link
+        self.connected = True
+        self.add_log(
+            INFO, f"Connected to {self.selected_port} @ {DEFAULT_BAUD} baud"
+        )
+        return True
+
+    def disconnect(self):
+        """Close the port and return to the not-connected state."""
+        if self.link is None:
+            return
+        try:
+            self.link.close()
+        finally:
+            self.link = None
+            self.connected = False
+            self.add_log(INFO, "Disconnected")
+
     def handle_event(self, event):
         """Consume one event; return True when the comm bar handled it.
 
@@ -122,6 +169,13 @@ class CommBar:
             self.dropdown_open = not self.dropdown_open
             if self.dropdown_open:
                 self.refresh_ports()
+            return True
+
+        if self.geometry.connect_button.collidepoint(event.pos):
+            if self.connected:
+                self.disconnect()
+            else:
+                self.connect()
             return True
 
         if self.geometry.clear_button.collidepoint(event.pos):

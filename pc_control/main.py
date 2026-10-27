@@ -350,6 +350,8 @@ def run_simulation():
             )
             pygame.display.flip()
     finally:
+        if session.comm_bar is not None:
+            session.comm_bar.disconnect()
         ui_renderer.close()
         pygame.quit()
 

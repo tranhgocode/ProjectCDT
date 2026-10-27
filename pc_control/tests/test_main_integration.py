@@ -14,6 +14,7 @@ if PC_CONTROL_PATH not in sys.path:
 
 import main as main_module  # noqa: E402
 from main import (  # noqa: E402
+    IDLE_STATUS_TEXT,
     SAFE_TARGET_RADIUS,
     SIM_HOME_MOTOR_ANGLES_DEG,
     SimulationSession,
@@ -206,6 +207,136 @@ class MainIntegrationTests(unittest.TestCase):
         self.assertIsNone(session.target_position)
         self.assertIsNone(session.controller.source)
         np.testing.assert_allclose(session.controller.q_current, self.home)
+
+    def test_slider_drag_moves_now_and_keeps_only_the_latest_target(self):
+        session = self.new_session()
+        slider = session.control_panel.geometry.joint_sliders[1]
+
+        session.handle_event(click_event(slider.center), self.layout)
+        self.assertEqual(session.controller.source, "manual")
+        self.assertTrue(session.controller.is_moving)
+        session.step(1 / 60)
+        self.assertFalse(
+            np.allclose(session.controller.q_current, self.home, atol=1e-4),
+            "the robot must start moving while the slider is dragged",
+        )
+
+        far_outside = (slider.right + 80, slider.centery)
+        session.handle_event(
+            pygame.event.Event(pygame.MOUSEMOTION, pos=far_outside), self.layout
+        )
+        latest = session.controller.q_target
+        self.assertAlmostEqual(np.degrees(latest[1]), 90.0, places=6)
+        route = session.controller.route
+        self.assertEqual(len(route.legs), 1, "a new drag must not queue targets")
+        np.testing.assert_allclose(route.legs[0].target_radians, latest, atol=1e-9)
+
+        session.handle_event(
+            pygame.event.Event(pygame.MOUSEBUTTONUP, pos=far_outside, button=1),
+            self.layout,
+        )
+        self.assertIsNone(session.control_panel.capture)
+        self.drive_to_completion(session)
+        np.testing.assert_allclose(session.controller.q_current, latest, atol=1e-9)
+
+    def test_stop_cancels_capture_and_destination_keeping_the_pose(self):
+        session = self.new_session()
+        slider = session.control_panel.geometry.joint_sliders[1]
+        stop_button = session.control_panel.geometry.stop_button
+
+        session.handle_event(click_event(slider.center), self.layout)
+        self.assertTrue(session.controller.is_moving)
+        session.handle_event(click_event(stop_button.center), self.layout)
+
+        self.assertIsNone(session.controller.source)
+        self.assertFalse(session.controller.is_moving)
+        self.assertIsNone(session.control_panel.capture)
+        held_pose = session.controller.q_current.copy()
+
+        session.step(1 / 60)
+        session.handle_event(
+            pygame.event.Event(
+                pygame.MOUSEMOTION, pos=(slider.right + 80, slider.centery)
+            ),
+            self.layout,
+        )
+        np.testing.assert_array_equal(session.controller.q_current, held_pose)
+        self.assertFalse(session.controller.is_moving)
+
+    def test_numeric_entry_applies_on_enter_only(self):
+        session = self.new_session()
+        field = session.control_panel.geometry.numeric_fields[1]
+
+        session.handle_event(click_event(field.center), self.layout)
+        self.assertEqual(session.control_panel.focused_joint, 1)
+        pose_after_focus = session.controller.q_target.copy()
+
+        session.handle_event(
+            pygame.event.Event(pygame.TEXTINPUT, text="30"), self.layout
+        )
+        np.testing.assert_array_equal(session.controller.q_target, pose_after_focus)
+        self.assertFalse(session.controller.is_moving)
+
+        session.handle_event(
+            pygame.event.Event(pygame.KEYDOWN, key=pygame.K_RETURN), self.layout
+        )
+        self.assertEqual(session.controller.source, "manual")
+        self.assertTrue(session.controller.is_moving)
+        self.assertAlmostEqual(np.degrees(session.controller.q_target[1]), 30.0, places=6)
+        self.drive_to_completion(session)
+        self.assertAlmostEqual(
+            np.degrees(session.controller.q_current[1]), 30.0, places=6
+        )
+
+    def test_invalid_numeric_input_rejects_without_changing_the_pose(self):
+        session = self.new_session()
+        field = session.control_panel.geometry.numeric_fields[1]
+
+        session.handle_event(click_event(field.center), self.layout)
+        session.handle_event(
+            pygame.event.Event(pygame.TEXTINPUT, text="abc"), self.layout
+        )
+        session.handle_event(
+            pygame.event.Event(pygame.KEYDOWN, key=pygame.K_RETURN), self.layout
+        )
+
+        self.assertEqual(
+            session.status_text, "Enter a numeric joint angle."
+        )
+        self.assertIsNone(session.controller.source)
+        self.assertFalse(session.controller.is_moving)
+        np.testing.assert_array_equal(session.controller.q_target, self.home)
+        np.testing.assert_array_equal(session.controller.q_current, self.home)
+
+    def test_panel_clicks_never_reach_the_map_handler(self):
+        session = self.new_session()
+        controls = self.layout.controls
+        step_button = session.control_panel.geometry.step_one_button
+
+        session.handle_event(click_event(step_button.center), self.layout)
+        session.handle_event(
+            click_event((controls.right - 2, controls.y + 2)), self.layout
+        )
+
+        self.assertEqual(session.status_text, IDLE_STATUS_TEXT)
+        self.assertIsNone(session.target_position)
+        self.assertIsNone(session.controller.source)
+        np.testing.assert_allclose(session.controller.q_current, self.home)
+        np.testing.assert_allclose(
+            session.object_position, np.array((0.9, 0.0, 0.9), dtype=float)
+        )
+
+    def test_window_resize_resizes_the_panel_geometry(self):
+        session = self.new_session()
+        resized_layout = calculate_layout(1440, 900)
+
+        session.sync_layout(resized_layout)
+
+        panel = session.control_panel.geometry.panel
+        self.assertEqual(
+            (panel.width, panel.height),
+            (resized_layout.controls.width, resized_layout.controls.height),
+        )
 
 
 if __name__ == "__main__":

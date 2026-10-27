@@ -1,0 +1,80 @@
+"""Pure geometry for the bottom serial connection and log bar."""
+
+from dataclasses import dataclass
+
+import pygame
+
+
+CONNECTION_WIDTH = 264
+DROPDOWN_ITEM_HEIGHT = 20
+DROPDOWN_MAX_ITEMS = 6
+
+
+@dataclass(frozen=True)
+class CommBarGeometry:
+    bar: pygame.Rect
+    caption: pygame.Rect
+    port_dropdown: pygame.Rect
+    baud_label: pygame.Rect
+    status_led: pygame.Rect
+    status_text: pygame.Rect
+    log_title: pygame.Rect
+    log_area: pygame.Rect
+    clear_button: pygame.Rect
+
+
+def calculate_comm_geometry(bar_rect):
+    """Split the bar into a left connection zone and a log area with Clear."""
+    bar = pygame.Rect(bar_rect.x, bar_rect.y, bar_rect.width, bar_rect.height)
+    padding = 12
+    x = bar.x + padding
+    top = bar.y + 6
+    bottom = bar.bottom - 8
+
+    caption = pygame.Rect(x, top, 120, 14)
+    dropdown = pygame.Rect(x, caption.bottom + 4, 132, 22)
+    baud = pygame.Rect(x, dropdown.bottom + 4, 120, 14)
+    led = pygame.Rect(x, bottom - 10, 10, 10)
+    status_text = pygame.Rect(
+        led.right + 6, bottom - 12, x + CONNECTION_WIDTH - led.right - 6, 14
+    )
+
+    log_x = x + CONNECTION_WIDTH
+    clear_width = 64
+    clear_button = pygame.Rect(bar.right - padding - clear_width, top, clear_width, 22)
+    log_title = pygame.Rect(
+        log_x, top, max(1, clear_button.left - 6 - log_x), 14
+    )
+    log_area = pygame.Rect(
+        log_x,
+        log_title.bottom + 4,
+        max(1, bar.right - padding - log_x),
+        max(1, bar.bottom - 6 - (log_title.bottom + 4)),
+    )
+
+    return CommBarGeometry(
+        bar,
+        caption,
+        dropdown,
+        baud,
+        led,
+        status_text,
+        log_title,
+        log_area,
+        clear_button,
+    )
+
+
+def dropdown_list_rect(
+    dropdown_rect, item_count, item_height=DROPDOWN_ITEM_HEIGHT,
+    max_items=DROPDOWN_MAX_ITEMS,
+):
+    """The dropdown opens upward because the bar sits at the window bottom."""
+    count = max(0, min(int(item_count), max_items))
+    height = max(1, count * item_height)
+    return pygame.Rect(
+        dropdown_rect.left,
+        dropdown_rect.top - height,
+        max(1, dropdown_rect.width),
+        height,
+    )

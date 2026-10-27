@@ -6,9 +6,10 @@ import math
 
 APPBAR_HEIGHT = 38
 STATUS_HEIGHT = 24
+COMM_BAR_HEIGHT = 96
 WORKSPACE_GAP = 6
 DEFAULT_VIEW_RATIO = 0.64
-DEFAULT_MAP_HEIGHT_RATIO = 0.44
+DEFAULT_MAP_HEIGHT_RATIO = 0.38
 
 
 @dataclass(frozen=True)
@@ -38,6 +39,7 @@ class WorkspaceLayout:
     map: Rect
     controls: Rect
     status: Rect
+    comm: Rect
     gap: int
 
 
@@ -47,13 +49,19 @@ def calculate_layout(
     view_ratio=DEFAULT_VIEW_RATIO,
     map_height_ratio=DEFAULT_MAP_HEIGHT_RATIO,
 ):
-    """Return non-overlapping rectangles for the three-pane application."""
+    """Return non-overlapping rectangles for the three-pane application.
+
+    The serial connection and log bar spans the full window width at the
+    bottom; the status strip sits directly above it.
+    """
     width = max(1, int(width))
     height = max(1, int(height))
     gap = min(WORKSPACE_GAP, max(1, min(width, height) // 40))
     appbar_height = min(APPBAR_HEIGHT, max(1, height // 10))
+    comm_height = min(COMM_BAR_HEIGHT, max(1, height // 6))
     status_height = min(STATUS_HEIGHT, max(1, height // 20))
-    status_y = height - status_height
+    comm_y = height - comm_height
+    status_y = comm_y - status_height
     workspace_y = appbar_height
     workspace_height = max(1, status_y - workspace_y)
 
@@ -73,6 +81,7 @@ def calculate_layout(
         map=Rect(side_x, workspace_y, side_width, map_height),
         controls=Rect(side_x, controls_y, side_width, controls_height),
         status=Rect(0, status_y, width, status_height),
+        comm=Rect(0, comm_y, width, comm_height),
         gap=gap,
     )
 

@@ -18,6 +18,7 @@ from robot.kinematics import (
 )
 from robot.robot_builder import apply_joint_rotations, build_robot_4dof
 from simulation_controller import SimulationController
+from ui.comm_bar import CommBar
 from ui.control_panel import ControlPanel
 from ui.layout import (
     calculate_layout,
@@ -75,11 +76,12 @@ def clamp_ground_target(target):
 class SimulationSession:
     """Own the pose, commands, and UI panel state; testable without GL."""
 
-    def __init__(self, controls_rect):
+    def __init__(self, controls_rect, comm_rect=None):
         self.controller = SimulationController(
             motor_angles_to_sim_radians(SIM_HOME_MOTOR_ANGLES_DEG)
         )
         self.control_panel = ControlPanel(controls_rect)
+        self.comm_bar = CommBar(comm_rect) if comm_rect is not None else None
         # A map click only moves the ground target marker.
         self.target_position = None
         self.status_text = IDLE_STATUS_TEXT
@@ -98,11 +100,24 @@ class SimulationSession:
             layout.controls.height,
         ):
             self.control_panel.resize(layout.controls)
+        if self.comm_bar is None:
+            self.comm_bar = CommBar(layout.comm)
+        else:
+            bar = self.comm_bar.geometry.bar
+            if (bar.x, bar.y, bar.width, bar.height) != (
+                layout.comm.x,
+                layout.comm.y,
+                layout.comm.width,
+                layout.comm.height,
+            ):
+                self.comm_bar.resize(layout.comm)
 
     def handle_event(self, event, layout):
         """Route one event; return False when the application should quit."""
         if event.type == pygame.QUIT:
             return False
+        if self.comm_bar is not None and self.comm_bar.handle_event(event):
+            return True
         if event.type == pygame.WINDOWFOCUSLOST:
             self.controller.on_focus_lost()
         panel_result = self.control_panel.handle_event(
@@ -257,7 +272,8 @@ def run_simulation():
     camera = _create_workspace_camera()
 
     joints = build_robot_4dof(scene)
-    session = SimulationSession(calculate_layout(*initial_size).controls)
+    initial_layout = calculate_layout(*initial_size)
+    session = SimulationSession(initial_layout.controls, initial_layout.comm)
     clock = pygame.time.Clock()
     running = True
 
@@ -330,6 +346,7 @@ def run_simulation():
                 control_panel=session.control_panel,
                 desired_angles_degrees=session.desired_angles_degrees(),
                 motion_source=session.controller.source,
+                comm_bar=session.comm_bar,
             )
             pygame.display.flip()
     finally:

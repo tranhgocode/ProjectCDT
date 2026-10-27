@@ -6,8 +6,17 @@ import pygame
 from OpenGL.GL import *
 
 from control_state import SIMULATION_CONFIG
+from ui.comm_bar import DEFAULT_BAUD
+from ui.comm_layout import DROPDOWN_ITEM_HEIGHT, dropdown_list_rect
 from ui.control_layout import calculate_control_geometry
 from ui.layout import map_canvas, map_pixels_per_unit, world_to_map
+
+
+LOG_LINE_COLORS = {
+    "TX": (31, 91, 113),
+    "RX": (18, 94, 78),
+    "INFO": (92, 111, 119),
+}
 
 
 class UIRenderer:
@@ -39,6 +48,7 @@ class UIRenderer:
         control_panel=None,
         desired_angles_degrees=None,
         motion_source=None,
+        comm_bar=None,
     ):
         width, height = logical_size
         framebuffer_width, framebuffer_height = framebuffer_size
@@ -63,6 +73,7 @@ class UIRenderer:
         )
         panel_error = getattr(control_panel, "error", None)
         self._draw_status(layout, panel_error or status_text, bool(panel_error))
+        self._draw_comm_bar(layout.comm, comm_bar)
         self._upload_and_draw(width, height, framebuffer_width, framebuffer_height)
         return pixels_per_unit
 
@@ -391,6 +402,111 @@ class UIRenderer:
                          (layout.status.width, layout.status.y))
         color = (171, 56, 49) if is_error else (69, 88, 96)
         self._text(status_text, (14, layout.status.y + 5), self.font_small, color)
+
+    def _draw_comm_bar(self, rect, comm_bar):
+        pygame.draw.rect(self.surface, (238, 242, 242), self._pygame_rect(rect))
+        pygame.draw.line(self.surface, (207, 219, 220), (0, rect.y),
+                         (rect.width, rect.y))
+        if comm_bar is None:
+            return
+
+        geometry = comm_bar.geometry
+        self._text(
+            "CONNECTION", geometry.caption.topleft, self.font_small, (92, 111, 119)
+        )
+        dropdown = self._pygame_rect(geometry.port_dropdown)
+        pygame.draw.rect(self.surface, (255, 255, 255), dropdown, border_radius=3)
+        pygame.draw.rect(self.surface, (177, 191, 193), dropdown, 1, border_radius=3)
+        self._draw_clipped_text(
+            comm_bar.selected_port or "Select port…",
+            dropdown.inflate(-12, -2),
+            self.font_small,
+            (35, 56, 64),
+            "left",
+        )
+        arrow_x = dropdown.right - 14
+        arrow_y = dropdown.centery - 2
+        pygame.draw.polygon(
+            self.surface,
+            (81, 100, 107),
+            [
+                (arrow_x, arrow_y),
+                (arrow_x + 8, arrow_y),
+                (arrow_x + 4, arrow_y + 4),
+            ],
+        )
+        self._text(
+            f"{DEFAULT_BAUD} baud",
+            geometry.baud_label.topleft,
+            self.font_small,
+            (57, 81, 91),
+        )
+        pygame.draw.circle(
+            self.surface,
+            (120, 132, 138),
+            (geometry.status_led.centerx, geometry.status_led.centery),
+            5,
+        )
+        self._text(
+            "NOT CONNECTED",
+            (geometry.status_text.x, geometry.status_text.y),
+            self.font_small,
+            (92, 111, 119),
+        )
+        if comm_bar.dropdown_open and comm_bar.ports:
+            self._draw_dropdown_list(comm_bar)
+        self._text(
+            "SERIAL LOG  ·  TX/RX",
+            geometry.log_title.topleft,
+            self.font_small,
+            (92, 111, 119),
+        )
+        self._draw_button(geometry.clear_button, "CLEAR", small=True)
+
+        log_rect = self._pygame_rect(geometry.log_area)
+        pygame.draw.rect(self.surface, (255, 255, 255), log_rect, border_radius=3)
+        pygame.draw.rect(self.surface, (208, 220, 221), log_rect, 1, border_radius=3)
+        previous_clip = self.surface.get_clip()
+        self.surface.set_clip(log_rect.inflate(-4, -4))
+        line_height = self.font_small.get_linesize()
+        line_count = max(1, log_rect.height // line_height)
+        entries = list(comm_bar.log)
+        end = max(0, len(entries) - comm_bar.scroll_offset)
+        start = max(0, end - line_count)
+        y = log_rect.y + 3
+        for entry in entries[start:end]:
+            color = LOG_LINE_COLORS.get(entry.direction, (92, 111, 119))
+            self._text(
+                f"{entry.timestamp}  {entry.direction:<4} {entry.text}",
+                (log_rect.x + 6, y),
+                self.font_small,
+                color,
+            )
+            y += line_height
+        self.surface.set_clip(previous_clip)
+
+    def _draw_dropdown_list(self, comm_bar):
+        dropdown = comm_bar.geometry.port_dropdown
+        list_rect = self._pygame_rect(
+            dropdown_list_rect(dropdown, len(comm_bar.ports))
+        )
+        pygame.draw.rect(self.surface, (255, 255, 255), list_rect)
+        pygame.draw.rect(self.surface, (37, 126, 151), list_rect, 1)
+        previous_clip = self.surface.get_clip()
+        self.surface.set_clip(list_rect)
+        for index, port in enumerate(comm_bar.ports):
+            if index >= DROPDOWN_MAX_ITEMS:
+                break
+            item = pygame.Rect(
+                list_rect.left,
+                list_rect.top + index * DROPDOWN_ITEM_HEIGHT,
+                list_rect.width,
+                DROPDOWN_ITEM_HEIGHT,
+            )
+            if index == comm_bar.selected_index:
+                pygame.draw.rect(self.surface, (222, 240, 235), item)
+            self._text(port, (item.x + 6, item.y + 3), self.font_small, (35, 56, 64))
+        self.surface.set_clip(previous_clip)
 
     def _upload_and_draw(self, width, height, framebuffer_width, framebuffer_height):
         pixels = pygame.image.tostring(self.surface, "RGBA", True)

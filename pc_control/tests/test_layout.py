@@ -24,13 +24,31 @@ class WorkspaceLayoutTests(unittest.TestCase):
     def test_layout_stays_inside_window_at_compact_size(self):
         layout = calculate_layout(960, 600)
 
-        for rect in (layout.appbar, layout.view, layout.map, layout.controls, layout.status):
+        for rect in (layout.appbar, layout.view, layout.map, layout.controls,
+                     layout.status, layout.comm):
             self.assertGreaterEqual(rect.x, 0)
             self.assertGreaterEqual(rect.y, 0)
             self.assertGreater(rect.width, 0)
             self.assertGreater(rect.height, 0)
             self.assertLessEqual(rect.right, 960)
             self.assertLessEqual(rect.bottom, 600)
+
+    def test_comm_bar_spans_the_bottom_with_status_directly_above(self):
+        for width, height in ((1280, 720), (1440, 900)):
+            with self.subTest(width=width, height=height):
+                layout = calculate_layout(width, height)
+
+                self.assertEqual((layout.comm.x, layout.comm.width), (0, width))
+                self.assertEqual(layout.comm.height, 96)
+                self.assertEqual(layout.comm.bottom, height)
+                self.assertEqual(layout.status.bottom, layout.comm.y)
+                self.assertEqual(layout.view.bottom, layout.status.y)
+                self.assertEqual(layout.controls.bottom, layout.status.y)
+                self.assertGreaterEqual(
+                    layout.controls.height,
+                    330,
+                    "the manual panel must keep Stop visible above the comm bar",
+                )
 
     def test_map_coordinates_round_trip_with_x_right_and_z_up(self):
         canvas = Rect(100, 80, 300, 200)

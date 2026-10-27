@@ -1,0 +1,131 @@
+"""Headless-friendly state for the bottom serial connection and log bar.
+
+This bar owns only port listing/selection, the traffic log, and scrolling.
+It never opens a serial port itself; connecting arrives with the
+Connect/Disconnect slice.
+"""
+
+from collections import deque
+from dataclasses import dataclass
+import time
+
+import pygame
+from serial.tools import list_ports
+
+from ui.comm_layout import (
+    DROPDOWN_ITEM_HEIGHT,
+    calculate_comm_geometry,
+    dropdown_list_rect,
+)
+
+
+DEFAULT_BAUD = 115200
+LOG_CAPACITY = 200
+
+INFO = "INFO"
+TX = "TX"
+RX = "RX"
+
+
+@dataclass(frozen=True)
+class LogEntry:
+    timestamp: str
+    direction: str
+    text: str
+
+
+def _default_port_lister():
+    return [port.device for port in list_ports.comports()]
+
+
+def _timestamp(epoch_seconds):
+    return time.strftime("%H:%M:%S", time.localtime(epoch_seconds))
+
+
+class CommBar:
+    def __init__(self, bar_rect, port_lister=_default_port_lister, clock=time.time):
+        self.geometry = calculate_comm_geometry(bar_rect)
+        self.port_lister = port_lister
+        self.clock = clock
+        self.ports: tuple[str, ...] = ()
+        self.selected_index = None
+        self.dropdown_open = False
+        self.connected = False
+        self.scroll_offset = 0
+        self.log: deque[LogEntry] = deque(maxlen=LOG_CAPACITY)
+
+    @property
+    def selected_port(self):
+        if self.selected_index is None or not (
+            0 <= self.selected_index < len(self.ports)
+        ):
+            return None
+        return self.ports[self.selected_index]
+
+    def resize(self, bar_rect):
+        self.geometry = calculate_comm_geometry(bar_rect)
+        self.dropdown_open = False
+
+    def refresh_ports(self):
+        ports = tuple(self.port_lister())
+        self.ports = ports
+        if self.selected_index is not None and not (
+            0 <= self.selected_index < len(ports)
+        ):
+            self.selected_index = None
+
+    def add_log(self, direction, text):
+        self.log.append(LogEntry(_timestamp(self.clock()), direction, str(text)))
+        self.scroll_offset = 0  # keep the newest line visible
+
+    def clear(self):
+        self.log.clear()
+        self.scroll_offset = 0
+
+    def scroll(self, lines):
+        """Positive lines reveal older entries; zero pins the newest line."""
+        newest_pinned = 0
+        oldest_visible = len(self.log)
+        self.scroll_offset = min(
+            max(newest_pinned, self.scroll_offset + int(lines)), oldest_visible
+        )
+
+    def handle_event(self, event):
+        """Consume one event; return True when the comm bar handled it.
+
+        Every MOUSEWHEEL event scrolls the log; the wheel has no other
+        consumer in the window. Clicks inside the bar never fall through
+        to the map.
+        """
+        if event.type == pygame.MOUSEWHEEL:
+            self.scroll(int(event.y))
+            return True
+        if event.type != pygame.MOUSEBUTTONDOWN or event.button != 1:
+            return False
+
+        # The open dropdown list reaches above the bar, so it must be
+        # handled before the bar containment check rejects the click.
+        if self.dropdown_open:
+            list_rect = dropdown_list_rect(
+                self.geometry.port_dropdown, len(self.ports)
+            )
+            self.dropdown_open = False
+            if list_rect.collidepoint(event.pos):
+                index = (event.pos[1] - list_rect.top) // DROPDOWN_ITEM_HEIGHT
+                self.selected_index = min(max(0, int(index)), len(self.ports) - 1)
+                return True
+
+        if not self.geometry.bar.collidepoint(event.pos):
+            return False
+
+        if self.geometry.port_dropdown.collidepoint(event.pos):
+            self.dropdown_open = not self.dropdown_open
+            if self.dropdown_open:
+                self.refresh_ports()
+            return True
+
+        if self.geometry.clear_button.collidepoint(event.pos):
+            self.clear()
+            return True
+
+        return True

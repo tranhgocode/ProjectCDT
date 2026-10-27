@@ -338,6 +338,41 @@ class MainIntegrationTests(unittest.TestCase):
             (resized_layout.controls.width, resized_layout.controls.height),
         )
 
+    def test_framebuffer_size_tracks_the_window_after_a_real_resize(self):
+        """The framebuffer size must come from the window, not the surface.
+
+        pygame-ce 2.5.5 keeps the display surface at its set_mode size when
+        the OS resizes a RESIZABLE OpenGL window (verified with a hidden
+        window moved through Win32 MoveWindow: get_window_size() reported
+        1440x900 while get_surface().get_size() stayed 1280x720). Taking the
+        framebuffer from the surface rendered the UI into a stale sub-rect
+        of the resized drawable.
+        """
+        stale_surface = pygame.Surface((1280, 720))
+        original_get_window_size = pygame.display.get_window_size
+        original_get_surface = pygame.display.get_surface
+        pygame.display.get_window_size = lambda: (1440, 900)
+        pygame.display.get_surface = lambda: stale_surface
+        try:
+            logical_size, framebuffer_size = main_module._frame_sizes()
+        finally:
+            pygame.display.get_window_size = original_get_window_size
+            pygame.display.get_surface = original_get_surface
+
+        self.assertEqual(logical_size, (1440, 900))
+        self.assertEqual(framebuffer_size, (1440, 900))
+
+    def test_frame_size_guard_keeps_the_default_for_degenerate_sizes(self):
+        original_get_window_size = pygame.display.get_window_size
+        pygame.display.get_window_size = lambda: (0, 0)
+        try:
+            logical_size, framebuffer_size = main_module._frame_sizes()
+        finally:
+            pygame.display.get_window_size = original_get_window_size
+
+        self.assertEqual(logical_size, (1280, 720))
+        self.assertEqual(framebuffer_size, (1280, 720))
+
 
 if __name__ == "__main__":
     unittest.main()

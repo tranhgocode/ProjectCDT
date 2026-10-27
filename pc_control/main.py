@@ -231,9 +231,12 @@ def _create_workspace_camera():
 
 def _frame_sizes():
     logical_size = pygame.display.get_window_size()
-    surface = pygame.display.get_surface()
-    framebuffer_size = surface.get_size() if surface is not None else logical_size
-    if min(*logical_size, *framebuffer_size) <= 0:
+    # pygame-ce keeps the display surface at its set_mode size when the OS
+    # resizes a RESIZABLE OpenGL window, so the framebuffer size must come
+    # from the window itself. Without SCALED and without DPI scaling the
+    # client size equals the GL drawable size.
+    framebuffer_size = logical_size
+    if min(*logical_size) <= 0:
         return (1280, 720), (1280, 720)
     return logical_size, framebuffer_size
 

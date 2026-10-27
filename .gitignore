@@ -1,17 +1,15 @@
-# STM32CubeIDE / Eclipse CDT build output
+# STM32CubeIDE build directories
 /Debug/
 /Release/
-/build/
 /Build/
+/build/
 
-# Compiled objects and dependency files
+# Embedded build artifacts
 *.o
 *.obj
 *.d
 *.su
 *.cyclo
-
-# Firmware/output artifacts
 *.elf
 *.hex
 *.bin
@@ -20,61 +18,63 @@
 *.lst
 *.siz
 
-# Local debug/run settings
+# STM32CubeIDE and Eclipse local state
 *.launch
-*.log
-/.vscode/
-
-# Local serial/USB helper output
-/my_tool/logs/
-/my_tool/__pycache__/
-*.pyc
-
-# PC control Python app
-/pc_control/**/__pycache__/
-/pc_control/**/*.py[cod]
-/pc_control/.venv/
-/pc_control/venv/
-/pc_control/env/
-/pc_control/.env
-/pc_control/.env.*
-/pc_control/logs/
-/pc_control/output/
-/pc_control/outputs/
-/pc_control/.pytest_cache/
-/pc_control/.mypy_cache/
-/pc_control/.ruff_cache/
-/pc_control/build/
-/pc_control/dist/
-/pc_control/*.egg-info/
-
-# Eclipse workspace/cache files
 /.metadata/
 /.recommenders/
 /RemoteSystemsTempFiles/
 /.settings/language.settings.xml
 /.settings/stm32cubeide.project.prefs
 
-# Temporary/backup files
-*.tmp
-*.temp
-*.bak
-*.backup
-*~
+# Generated and vendor STM32 sources
+/Drivers/
+/Middlewares/
 
-# OS/editor noise
+# Python bytecode, environments, and tooling caches
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+.coverage.*
+htmlcov/
+*.egg-info/
+
+# Python application runtime output and local configuration
+.env
+.env.*
+!.env.example
+/pc_control/logs/
+/pc_control/output/
+/pc_control/outputs/
+/pc_control/build/
+/pc_control/dist/
+
+# Local tools, agent instructions, and working notes
+/my_tool/
+/Codex/
+/.agent/
+/AGENTS.md
+/Docs/change.md
+/Docs/plans.md
+output_agent/*
+
+# Editors and operating systems
+/.vscode/
 .DS_Store
 Thumbs.db
 ehthumbs.db
 Desktop.ini
 
-# STM32_Lib
-/Drivers/
-/Middlewares/
-/my_tool/
-/Codex/
-/.agent/
-
-/Docs/change.md
-/Docs/plans.md
-AGENTS.md
+# Logs and temporary files
+*.log
+*.tmp
+*.temp
+*.bak
+*.backup
+*~

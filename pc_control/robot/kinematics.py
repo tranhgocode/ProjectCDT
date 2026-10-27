@@ -49,6 +49,16 @@ def _joint_positions_from_radians(angles):
     return positions
 
 
+def forward_kinematics_positions(angles_radians):
+    """Return base, three link endpoints, and TCP in model coordinates."""
+    q = np.asarray(angles_radians, dtype=float)
+    if q.shape != (4,):
+        raise ValueError("Expected exactly four joint angles in radians")
+    if not np.isfinite(q).all():
+        raise ValueError("Joint angles must be finite")
+    return _joint_positions_from_radians(q)
+
+
 def forward_kinematics_direct(angles, degrees=True):
     """
     Direct FK based on the physical render geometry.
@@ -57,7 +67,7 @@ def forward_kinematics_direct(angles, degrees=True):
     older iterative IK function. Pass degrees=False for radians.
     """
     q = np.radians(angles) if degrees else np.asarray(angles, dtype=float)
-    positions = _joint_positions_from_radians(q)
+    positions = forward_kinematics_positions(q)
     return positions[-1], None
 
 
@@ -69,7 +79,7 @@ def check_ground_collision(angles, degrees=False):
     The interactive robot stores joint angles in radians, so radians are the
     default here.
     """
-    _, p1, p2, p3 = _joint_positions_from_radians(
+    _, p1, p2, p3 = forward_kinematics_positions(
         np.radians(angles) if degrees else angles
     )
 

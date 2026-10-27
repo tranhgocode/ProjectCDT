@@ -42,6 +42,10 @@ class ControlPanel:
         self.geometry = calculate_control_geometry(panel_rect)
 
     def handle_event(self, event, desired_angles_degrees, source=None):
+        # Any new interaction supersedes a previously reported error; the
+        # failing paths below set it again for this event, so the status bar
+        # never stays stuck on an older numeric error.
+        self.error = None
         if event.type == pygame.WINDOWFOCUSLOST:
             self.cancel_interaction()
             return PanelEventResult()

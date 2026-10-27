@@ -308,6 +308,37 @@ class MainIntegrationTests(unittest.TestCase):
         np.testing.assert_array_equal(session.controller.q_target, self.home)
         np.testing.assert_array_equal(session.controller.q_current, self.home)
 
+    def test_the_next_event_dismisses_a_stale_numeric_error(self):
+        """A reported numeric error must not mask later session statuses.
+
+        The hidden-window smoke run showed the status bar stuck on
+        "Enter a numeric joint angle." while the robot arrived at a map
+        target, because ControlPanel.error was never cleared after the
+        failed entry and the renderer prefers it over the session status.
+        """
+        session = self.new_session()
+        field = session.control_panel.geometry.numeric_fields[1]
+
+        session.handle_event(click_event(field.center), self.layout)
+        session.handle_event(
+            pygame.event.Event(pygame.TEXTINPUT, text="abc"), self.layout
+        )
+        session.handle_event(
+            pygame.event.Event(pygame.KEYDOWN, key=pygame.K_RETURN), self.layout
+        )
+        self.assertEqual(session.status_text, "Enter a numeric joint angle.")
+        self.assertEqual(
+            session.control_panel.error, "Enter a numeric joint angle."
+        )
+
+        stop_button = session.control_panel.geometry.stop_button
+        session.handle_event(click_event(stop_button.center), self.layout)
+
+        self.assertIsNone(session.control_panel.error)
+        self.assertEqual(
+            session.status_text, "Motion stopped; the current pose was kept."
+        )
+
     def test_panel_clicks_never_reach_the_map_handler(self):
         session = self.new_session()
         controls = self.layout.controls

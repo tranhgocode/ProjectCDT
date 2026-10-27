@@ -292,9 +292,6 @@ class UIRenderer:
         self._draw_button(
             geometry.home_button, "HOME · SIM", enabled=home_enabled
         )
-        actions = {"to_object": "TO OBJECT", "grab": "GRAB", "release": "RELEASE"}
-        for name, button_rect in geometry.disabled_actions.items():
-            self._draw_button(button_rect, actions[name], enabled=False)
 
     def _draw_slider(self, rect, value, minimum, maximum, active, enabled):
         if maximum <= minimum:

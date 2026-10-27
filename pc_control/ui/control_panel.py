@@ -88,9 +88,6 @@ class ControlPanel:
             if source is not None:
                 return self._error("Stop the current motion before Home.")
             return PanelEventResult((PanelAction("home"),))
-        for name, rect in geometry.disabled_actions.items():
-            if rect.collidepoint(point):
-                return PanelEventResult()
 
         for index, rect in enumerate(geometry.numeric_fields):
             if rect.collidepoint(point):

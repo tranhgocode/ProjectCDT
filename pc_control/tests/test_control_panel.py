@@ -210,17 +210,13 @@ class ControlPanelTests(unittest.TestCase):
         five_degrees = self.panel.handle_event(self.mouse_down(plus), self.desired)
         self.assertAlmostEqual(five_degrees.actions[0].value, 90.0)
 
-    def test_speed_slider_emits_speed_action_and_disabled_object_buttons_do_nothing(self):
+    def test_speed_slider_emits_speed_action(self):
         speed = self.panel.handle_event(
             self.mouse_down(self.geometry.speed_slider), self.desired
-        )
-        disabled = self.panel.handle_event(
-            self.mouse_down(self.geometry.disabled_actions["grab"]), self.desired
         )
 
         self.assertEqual(speed.actions[0].kind, "speed")
         self.assertGreater(speed.actions[0].value, 0.0)
-        self.assertEqual(disabled.actions, ())
 
     def test_focus_loss_clears_slider_capture_and_numeric_focus(self):
         self.panel.handle_event(

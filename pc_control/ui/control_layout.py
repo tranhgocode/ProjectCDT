@@ -26,7 +26,6 @@ class ControlPanelGeometry:
     tcp_row: pygame.Rect
     stop_button: pygame.Rect
     home_button: pygame.Rect
-    disabled_actions: dict[str, pygame.Rect]
 
     def all_rects(self):
         return (
@@ -48,7 +47,6 @@ class ControlPanelGeometry:
             self.tcp_row,
             self.stop_button,
             self.home_button,
-            *self.disabled_actions.values(),
         )
 
 
@@ -128,15 +126,6 @@ def calculate_control_geometry(panel_rect):
         width - action_width - action_gap,
         32,
     )
-    cursor = stop_button.bottom + 5
-
-    disabled_gap = 5
-    disabled_width = max(1, (width - disabled_gap * 2) // 3)
-    disabled_actions = {}
-    for index, name in enumerate(("to_object", "grab", "release")):
-        button_x = x + index * (disabled_width + disabled_gap)
-        button_width = width - button_x + x if index == 2 else disabled_width
-        disabled_actions[name] = pygame.Rect(button_x, cursor, button_width, 22)
 
     return ControlPanelGeometry(
         panel,
@@ -158,5 +147,4 @@ def calculate_control_geometry(panel_rect):
         tcp_row,
         stop_button,
         home_button,
-        disabled_actions,
     )

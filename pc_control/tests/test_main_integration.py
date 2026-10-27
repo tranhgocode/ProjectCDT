@@ -20,6 +20,7 @@ from main import (  # noqa: E402
     SimulationSession,
     _target_from_click,
     motor_angles_to_sim_radians,
+    sim_radians_to_motor_angles,
 )
 from robot.kinematics import forward_kinematics_positions  # noqa: E402
 from ui.layout import (  # noqa: E402
@@ -32,6 +33,31 @@ from ui.layout import (  # noqa: E402
 
 def click_event(position):
     return pygame.event.Event(pygame.MOUSEBUTTONDOWN, pos=position, button=1)
+
+
+class RecordingLink:
+    """Stands in for RobotSerial.send_angles when counting serial frames."""
+
+    def __init__(self):
+        self.sent = []
+        self.closed = False
+
+    def send_angles(self, angles):
+        self.sent.append(np.array(angles, dtype=float).copy())
+
+    def close(self):
+        self.closed = True
+
+
+class ManualClock:
+    def __init__(self):
+        self.now = 0.0
+
+    def __call__(self):
+        return self.now
+
+    def advance(self, seconds):
+        self.now += seconds
 
 
 class MainIntegrationTests(unittest.TestCase):
@@ -48,6 +74,12 @@ class MainIntegrationTests(unittest.TestCase):
 
     def new_session(self):
         return SimulationSession(self.layout.controls)
+
+    def new_connected_session(self):
+        session = SimulationSession(self.layout.controls, self.layout.comm)
+        session.comm_bar.link = RecordingLink()
+        session.comm_bar.connected = True
+        return session
 
     def drive_to_completion(self, session, dt=1 / 60, max_steps=2000):
         for _ in range(max_steps):
@@ -314,6 +346,50 @@ class MainIntegrationTests(unittest.TestCase):
         self.assertIsNone(session.target_position)
         self.assertIsNone(session.controller.source)
         np.testing.assert_allclose(session.controller.q_current, self.home)
+
+    def test_accepted_motion_targets_stream_to_the_link_when_connected(self):
+        session = self.new_connected_session()
+        clock = ManualClock()
+        session.motion_link.clock = clock
+        link = session.comm_bar.link
+
+        slider = session.control_panel.geometry.joint_sliders[1]
+        session.handle_event(click_event(slider.center), self.layout)
+        self.assertEqual(len(link.sent), 1, "the first target goes out at once")
+
+        far_outside = (slider.right + 80, slider.centery)
+        for _ in range(5):  # drag events well inside the 0.1 s interval
+            session.handle_event(
+                pygame.event.Event(pygame.MOUSEMOTION, pos=far_outside), self.layout
+            )
+            session.step(1 / 60)
+        self.assertEqual(
+            len(link.sent), 1, "continuous slider dragging must throttle to 10 Hz"
+        )
+
+        clock.advance(0.1)
+        session.step(1 / 60)  # flush releases the trailing newest target
+        self.assertEqual(len(link.sent), 2)
+        np.testing.assert_allclose(
+            link.sent[-1],
+            sim_radians_to_motor_angles(session.controller.q_target),
+        )
+
+    def test_a_disconnected_session_sends_no_serial_frames(self):
+        session = self.new_connected_session()
+        link = session.comm_bar.link
+        session.comm_bar.disconnect()
+
+        slider = session.control_panel.geometry.joint_sliders[1]
+        session.handle_event(click_event(slider.center), self.layout)
+        session.handle_event(
+            pygame.event.Event(pygame.MOUSEMOTION, pos=(slider.right + 80, 0)),
+            self.layout,
+        )
+        session.step(1 / 60)
+
+        self.assertEqual(link.sent, [])
+        self.assertTrue(link.closed, "disconnect must close the link")
 
     def test_window_resize_resizes_the_panel_geometry(self):
         session = self.new_session()

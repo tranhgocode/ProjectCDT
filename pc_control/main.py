@@ -20,6 +20,7 @@ from robot.robot_builder import apply_joint_rotations, build_robot_4dof
 from simulation_controller import SimulationController
 from ui.comm_bar import CommBar
 from ui.control_panel import ControlPanel
+from ui.motion_link import MotionLink
 from ui.layout import (
     calculate_layout,
     map_canvas,
@@ -82,6 +83,7 @@ class SimulationSession:
         )
         self.control_panel = ControlPanel(controls_rect)
         self.comm_bar = CommBar(comm_rect) if comm_rect is not None else None
+        self.motion_link = MotionLink()
         # A map click only moves the ground target marker.
         self.target_position = None
         self.status_text = IDLE_STATUS_TEXT
@@ -116,6 +118,10 @@ class SimulationSession:
         """Route one event; return False when the application should quit."""
         if event.type == pygame.QUIT:
             return False
+        if self.comm_bar is not None:
+            # Idempotent: rebinding the same link keeps throttle state, and
+            # it must precede dispatch so submits see the current link.
+            self.motion_link.attach(self.comm_bar.link)
         if self.comm_bar is not None and self.comm_bar.handle_event(event):
             return True
         if event.type == pygame.WINDOWFOCUSLOST:
@@ -132,6 +138,7 @@ class SimulationSession:
         """Advance the controller by dt seconds and report the current pose."""
         source_at_start = self.controller.source
         q_current = self.controller.update(dt)
+        self.motion_link.flush()
         if source_at_start is not None and self.controller.source is None:
             if source_at_start == "target" and self.target_position is not None:
                 self.status_text = (
@@ -148,6 +155,12 @@ class SimulationSession:
         for action in panel_result.actions:
             self._dispatch_panel_action(action)
 
+    def _submit_target_to_link(self):
+        """Forward an accepted target as motor angles; Q4 stays reserved."""
+        self.motion_link.submit(
+            sim_radians_to_motor_angles(self.controller.q_target)
+        )
+
     def _dispatch_panel_action(self, action):
         if action.kind == "stop":
             self.controller.stop()
@@ -158,6 +171,7 @@ class SimulationSession:
             )
             if command.accepted:
                 self.status_text = "Returning to the simulation home pose."
+                self._submit_target_to_link()
             else:
                 self.status_text = command.error
         elif action.kind == "manual_joint":
@@ -166,6 +180,8 @@ class SimulationSession:
             )
             if not command.accepted:
                 self.status_text = command.error
+            else:
+                self._submit_target_to_link()
         elif action.kind == "speed":
             command = self.controller.set_speed_degrees_per_second(action.value)
             if not command.accepted:
@@ -193,6 +209,7 @@ class SimulationSession:
             self.status_text = command.error
             return
         self.target_position = target_position
+        self._submit_target_to_link()
         clamp_note = " (clamped to the safe model radius)" if clamped else ""
         self.status_text = (
             f"Target accepted: X={target_position[0]:.2f}, "

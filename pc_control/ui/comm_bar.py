@@ -40,8 +40,8 @@ def _default_port_lister():
     return [port.device for port in list_ports.comports()]
 
 
-def _default_serial_factory(port, baud):
-    return RobotSerial(port, baud=baud)
+def _default_serial_factory(port, baud, on_tx=None, on_rx=None):
+    return RobotSerial(port, baud=baud, on_tx=on_tx, on_rx=on_rx)
 
 
 def _timestamp(epoch_seconds):
@@ -112,7 +112,12 @@ class CommBar:
             self.add_log(INFO, "Select a serial port before connecting.")
             return False
         try:
-            link = self.serial_factory(self.selected_port, DEFAULT_BAUD)
+            link = self.serial_factory(
+                self.selected_port,
+                DEFAULT_BAUD,
+                on_tx=self._log_tx,
+                on_rx=self._log_rx,
+            )
             link.open()
         except serial.SerialException as error:
             self.add_log(INFO, f"Connect failed: {error}")
@@ -136,6 +141,18 @@ class CommBar:
             self.link = None
             self.connected = False
             self.add_log(INFO, "Disconnected")
+
+    def _log_tx(self, text):
+        """RobotSerial on_tx hook; called on the sender's thread."""
+        self.add_log(TX, text.rstrip("\n"))
+
+    def _log_rx(self, text):
+        """RobotSerial on_rx hook; called from the reader thread.
+
+        deque.append and the scroll_offset int store are atomic under the
+        GIL, so no extra lock is needed; the UI snapshot-reads per frame.
+        """
+        self.add_log(RX, text)
 
     def handle_event(self, event):
         """Consume one event; return True when the comm bar handled it.

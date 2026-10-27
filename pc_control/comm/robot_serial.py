@@ -21,10 +21,19 @@ class RobotSerial:
             rs.send_and_wait(curr_q)
     """
 
-    def __init__(self, port: str, baud: int = 115200, read_timeout: float = 1.0):
+    def __init__(self, port: str, baud: int = 115200, read_timeout: float = 1.0,
+                 on_tx=None, on_rx=None):
+        """on_tx(line) fires with every frame written to the port.
+
+        on_rx(line) fires from the reader thread for every line that
+        decodes as $A/$D/$E; callbacks default to None so the existing
+        API stays unchanged.
+        """
         self._port = port
         self._baud = baud
         self._read_timeout = read_timeout
+        self._on_tx = on_tx
+        self._on_rx = on_rx
 
         self._ser: serial.Serial | None = None
         self._seq = 0
@@ -118,6 +127,8 @@ class RobotSerial:
         if self._ser and self._ser.is_open:
             self._ser.write(text.encode("ascii"))
             self._ser.flush()
+            if self._on_tx is not None:
+                self._on_tx(text)
 
     def _reader_loop(self) -> None:
         """Background thread: đọc từng dòng và phân phối event cho wait_done()."""
@@ -149,6 +160,8 @@ class RobotSerial:
                 rtype = resp.get("type")
                 seq = resp.get("seq")
                 print(f"[RobotSerial] RX: {line}")
+                if self._on_rx is not None:
+                    self._on_rx(line)
 
                 if rtype in ("DONE", "ERR") and seq is not None:
                     with self._lock:

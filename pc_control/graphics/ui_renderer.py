@@ -5,6 +5,8 @@ import math
 import pygame
 from OpenGL.GL import *
 
+from control_state import SIMULATION_CONFIG
+from ui.control_layout import calculate_control_geometry
 from ui.layout import map_canvas, map_pixels_per_unit, map_tool_buttons, world_to_map
 
 
@@ -36,6 +38,9 @@ class UIRenderer:
         target_position,
         tcp_position,
         status_text,
+        control_panel=None,
+        desired_angles_degrees=None,
+        motion_source=None,
     ):
         width, height = logical_size
         framebuffer_width, framebuffer_height = framebuffer_size
@@ -52,8 +57,16 @@ class UIRenderer:
             target_position,
             tcp_position,
         )
-        self._draw_controls(layout.controls, joint_angles)
-        self._draw_status(layout, status_text)
+        self._draw_controls(
+            layout.controls,
+            joint_angles,
+            control_panel,
+            desired_angles_degrees,
+            tcp_position,
+            motion_source,
+        )
+        panel_error = getattr(control_panel, "error", None)
+        self._draw_status(layout, panel_error or status_text, bool(panel_error))
         self._upload_and_draw(width, height, framebuffer_width, framebuffer_height)
         return pixels_per_unit
 
@@ -148,47 +161,267 @@ class UIRenderer:
             text = self.font_small.render(label, True, color)
             self.surface.blit(text, text.get_rect(center=button.center))
 
-    def _draw_controls(self, rect, joint_angles):
+    def _draw_controls(
+        self,
+        rect,
+        joint_angles,
+        control_panel=None,
+        desired_angles_degrees=None,
+        tcp_position=None,
+        motion_source=None,
+    ):
+        geometry = getattr(control_panel, "geometry", None)
+        if geometry is None:
+            geometry = calculate_control_geometry(rect)
+
+        actual = self._angles_degrees(joint_angles)
+        desired = actual if desired_angles_degrees is None else tuple(
+            float(value) for value in desired_angles_degrees
+        )
+        if len(desired) != 4:
+            desired = actual
+        speed = getattr(
+            control_panel,
+            "speed_degrees_per_second",
+            SIMULATION_CONFIG.max_speed_degrees_per_second,
+        )
+        step = getattr(
+            control_panel, "step_degrees", SIMULATION_CONFIG.manual_step_degrees[0]
+        )
+        capture = getattr(control_panel, "capture", None)
+        focused_joint = getattr(control_panel, "focused_joint", None)
+        numeric_buffer = getattr(control_panel, "numeric_buffer", "")
+        manual_enabled = motion_source in (None, "manual")
+        home_enabled = motion_source is None
+
         pygame.draw.rect(self.surface, (244, 247, 247), self._pygame_rect(rect))
         pygame.draw.rect(self.surface, (208, 220, 221), self._pygame_rect(rect), 1)
-        self._text("MANUAL CONTROL", (rect.x + 14, rect.y + 13), self.font_title, (25, 52, 62))
-        self._text("Joint sliders arrive in the next slice", (rect.x + 14, rect.y + 36),
-                   self.font_small, (92, 111, 119))
+        self._text(
+            "MANUAL CONTROL",
+            geometry.header.topleft,
+            self.font_title,
+            (25, 52, 62),
+        )
+        actual_heading = pygame.Rect(
+            geometry.current_values[0].left,
+            geometry.header.top,
+            geometry.current_values[0].width,
+            geometry.header.height,
+        )
+        desired_heading = pygame.Rect(
+            geometry.desired_values[0].left,
+            geometry.header.top,
+            geometry.desired_values[0].width,
+            geometry.header.height,
+        )
+        self._centered_text(
+            "ACTUAL", actual_heading, self.font_small, (92, 111, 119)
+        )
+        self._centered_text(
+            "DESIRED", desired_heading, self.font_small, (92, 111, 119)
+        )
 
-        row_y = rect.y + 72
-        row_height = 36
-        names = ("Q1  Base yaw", "Q2  Shoulder", "Q3  Elbow", "Q4  Wrist")
+        names = ("Q1 Base yaw", "Q2 Shoulder", "Q3 Elbow", "Q4 Wrist")
         for index, name in enumerate(names):
-            y = row_y + index * row_height
-            value = math.degrees(joint_angles[index])
-            if index == 0:
-                value %= 360.0
-            self._text(name, (rect.x + 14, y), self.font_small, (42, 64, 73))
-            value_text = f"{value:6.1f}°"
-            value_surface = self.font_small.render(value_text, True, (57, 81, 91))
-            self.surface.blit(value_surface, (rect.right - value_surface.get_width() - 14, y))
-            pygame.draw.line(self.surface, (218, 226, 227), (rect.x + 14, y + 20),
-                             (rect.right - 14, y + 20), 1)
-
-        button_y = min(rect.bottom - 76, row_y + row_height * 4 + 5)
-        button_width = max(1, (rect.width - 42) // 3)
-        buttons = (("TO OBJECT", False), ("GRAB", False), ("RELEASE", False))
-        for index, (label, _enabled) in enumerate(buttons):
-            button_rect = pygame.Rect(
-                rect.x + 14 + index * (button_width + 7), button_y, button_width, 30
+            self._draw_clipped_text(
+                name,
+                geometry.joint_labels[index],
+                self.font_small,
+                (42, 64, 73),
+                "left",
             )
-            pygame.draw.rect(self.surface, (229, 235, 236), button_rect, border_radius=4)
-            pygame.draw.rect(self.surface, (205, 216, 218), button_rect, 1, border_radius=4)
-            text = self.font_small.render(label, True, (132, 145, 149))
-            self.surface.blit(text, text.get_rect(center=button_rect.center))
-        self._text("SIMULATION", (rect.x + 14, rect.bottom - 28), self.font_small,
-                   (22, 96, 75))
+            self._centered_text(
+                f"{actual[index]:.1f}°",
+                geometry.current_values[index],
+                self.font_small,
+                (57, 81, 91),
+            )
+            self._centered_text(
+                f"{desired[index]:.1f}°",
+                geometry.desired_values[index],
+                self.font_small,
+                (31, 91, 113),
+            )
+            minimum, maximum = self._joint_display_range(index)
+            slider_value = desired[index] % 360.0 if index == 0 else desired[index]
+            self._draw_slider(
+                geometry.joint_sliders[index],
+                slider_value,
+                minimum,
+                maximum,
+                capture == ("joint", index),
+                manual_enabled,
+            )
+            focused = focused_joint == index
+            self._draw_numeric_field(
+                geometry.numeric_fields[index],
+                numeric_buffer if focused else f"{desired[index]:.1f}",
+                focused,
+                manual_enabled,
+            )
+            self._draw_button(
+                geometry.minus_buttons[index], "−", enabled=manual_enabled, small=True
+            )
+            self._draw_button(
+                geometry.plus_buttons[index], "+", enabled=manual_enabled, small=True
+            )
+            row = geometry.joint_rows[index]
+            pygame.draw.line(
+                self.surface,
+                (218, 226, 227),
+                (row.left, row.bottom - 1),
+                (row.right, row.bottom - 1),
+                1,
+            )
 
-    def _draw_status(self, layout, status_text):
+        self._draw_clipped_text(
+            "SPEED", geometry.speed_label, self.font_small, (42, 64, 73), "left"
+        )
+        self._draw_clipped_text(
+            f"{float(speed):.0f}°/s",
+            geometry.speed_value,
+            self.font_small,
+            (57, 81, 91),
+            "right",
+        )
+        self._draw_slider(
+            geometry.speed_slider,
+            float(speed),
+            1.0,
+            SIMULATION_CONFIG.max_speed_degrees_per_second,
+            capture == ("speed", None),
+            True,
+        )
+        self._draw_clipped_text(
+            "STEP (degrees)", geometry.step_label, self.font_small, (42, 64, 73), "left"
+        )
+        self._draw_button(
+            geometry.step_one_button,
+            "1°",
+            enabled=manual_enabled,
+            selected=step == SIMULATION_CONFIG.manual_step_degrees[0],
+            small=True,
+        )
+        self._draw_button(
+            geometry.step_five_button,
+            "5°",
+            enabled=manual_enabled,
+            selected=step == SIMULATION_CONFIG.manual_step_degrees[1],
+            small=True,
+        )
+        self._draw_clipped_text(
+            self._tcp_text(tcp_position),
+            geometry.tcp_row,
+            self.font_small,
+            (61, 94, 137),
+            "left",
+        )
+        self._draw_button(geometry.stop_button, "STOP", kind="stop")
+        self._draw_button(
+            geometry.home_button, "HOME · SIM", enabled=home_enabled
+        )
+        actions = {"to_object": "TO OBJECT", "grab": "GRAB", "release": "RELEASE"}
+        for name, button_rect in geometry.disabled_actions.items():
+            self._draw_button(button_rect, actions[name], enabled=False)
+
+    def _draw_slider(self, rect, value, minimum, maximum, active, enabled):
+        if maximum <= minimum:
+            fraction = 0.0
+        else:
+            fraction = min(1.0, max(0.0, (value - minimum) / (maximum - minimum)))
+        track_height = max(4, min(6, rect.height - 4))
+        track = pygame.Rect(
+            rect.left, rect.centery - track_height // 2, max(1, rect.width), track_height
+        )
+        track_color = (197, 209, 211) if enabled else (218, 224, 225)
+        fill_color = (31, 117, 132) if enabled else (164, 177, 179)
+        pygame.draw.rect(self.surface, track_color, track, border_radius=3)
+        knob_x = round(track.left + fraction * max(0, track.width - 1))
+        fill = pygame.Rect(
+            track.left, track.top, max(1, knob_x - track.left + 1), track.height
+        )
+        pygame.draw.rect(self.surface, fill_color, fill, border_radius=3)
+        knob_color = (19, 91, 111) if active and enabled else fill_color
+        pygame.draw.circle(
+            self.surface,
+            knob_color,
+            (knob_x, rect.centery),
+            max(4, track_height // 2 + 1),
+        )
+
+    def _draw_numeric_field(self, rect, text, focused, enabled):
+        background = (255, 255, 255) if enabled else (235, 239, 239)
+        border = (37, 126, 151) if focused else (177, 191, 193)
+        pygame.draw.rect(self.surface, background, rect, border_radius=3)
+        pygame.draw.rect(self.surface, border, rect, 1, border_radius=3)
+        color = (35, 56, 64) if enabled else (132, 145, 149)
+        self._draw_clipped_text(
+            text, rect.inflate(-8, -2), self.font_small, color, "left"
+        )
+
+    def _draw_button(
+        self, rect, label, kind="neutral", enabled=True, selected=False, small=False
+    ):
+        if kind == "stop":
+            background, border, color = (183, 63, 56), (151, 48, 42), (255, 255, 255)
+        elif not enabled:
+            background, border, color = (229, 235, 236), (205, 216, 218), (132, 145, 149)
+        elif selected:
+            background, border, color = (222, 240, 235), (105, 163, 149), (18, 94, 78)
+        else:
+            background, border, color = (250, 252, 252), (188, 202, 204), (42, 64, 73)
+        pygame.draw.rect(self.surface, background, rect, border_radius=4)
+        pygame.draw.rect(self.surface, border, rect, 1, border_radius=4)
+        font = self.font_small if small else self.font_body
+        self._centered_text(label, rect, font, color)
+
+    def _draw_clipped_text(self, text, rect, font, color, align="center"):
+        previous_clip = self.surface.get_clip()
+        self.surface.set_clip(rect)
+        rendered = font.render(str(text), True, color)
+        if align == "left":
+            position = (rect.left + 3, rect.centery - rendered.get_height() // 2)
+        elif align == "right":
+            position = (
+                rect.right - rendered.get_width() - 3,
+                rect.centery - rendered.get_height() // 2,
+            )
+        else:
+            position = rendered.get_rect(center=rect.center).topleft
+        self.surface.blit(rendered, position)
+        self.surface.set_clip(previous_clip)
+
+    def _centered_text(self, text, rect, font, color):
+        previous_clip = self.surface.get_clip()
+        self.surface.set_clip(rect)
+        rendered = font.render(str(text), True, color)
+        self.surface.blit(rendered, rendered.get_rect(center=rect.center))
+        self.surface.set_clip(previous_clip)
+
+    @staticmethod
+    def _angles_degrees(joint_angles):
+        values = [math.degrees(float(angle)) for angle in joint_angles]
+        values[0] %= 360.0
+        return tuple(values)
+
+    @staticmethod
+    def _joint_display_range(index):
+        limits = SIMULATION_CONFIG.joint_limits_degrees[index]
+        return (0.0, 360.0) if limits is None else limits
+
+    @staticmethod
+    def _tcp_text(tcp_position):
+        if tcp_position is None:
+            return "TCP  X:--  Y:--  Z:--  (sim units)"
+        x, y, z = (float(value) for value in tcp_position)
+        return f"TCP  X:{x:.2f}  Y:{y:.2f}  Z:{z:.2f}  (sim units)"
+
+    def _draw_status(self, layout, status_text, is_error=False):
         pygame.draw.rect(self.surface, (249, 251, 251), self._pygame_rect(layout.status))
         pygame.draw.line(self.surface, (207, 219, 220), (0, layout.status.y),
                          (layout.status.width, layout.status.y))
-        self._text(status_text, (14, layout.status.y + 5), self.font_small, (69, 88, 96))
+        color = (171, 56, 49) if is_error else (69, 88, 96)
+        self._text(status_text, (14, layout.status.y + 5), self.font_small, color)
 
     def _upload_and_draw(self, width, height, framebuffer_width, framebuffer_height):
         pixels = pygame.image.tostring(self.surface, "RGBA", True)

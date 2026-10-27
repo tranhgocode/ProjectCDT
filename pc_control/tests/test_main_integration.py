@@ -18,7 +18,6 @@ from main import (  # noqa: E402
     SAFE_TARGET_RADIUS,
     SIM_HOME_MOTOR_ANGLES_DEG,
     SimulationSession,
-    _ground_position_from_click,
     _target_from_click,
     motor_angles_to_sim_radians,
 )
@@ -27,18 +26,12 @@ from ui.layout import (  # noqa: E402
     calculate_layout,
     map_canvas,
     map_pixels_per_unit,
-    map_tool_buttons,
     world_to_map,
 )
 
 
 def click_event(position):
     return pygame.event.Event(pygame.MOUSEBUTTONDOWN, pos=position, button=1)
-
-
-def rect_center(rect):
-    """ui.layout.Rect has no center property; compute it from its edges."""
-    return (rect.x + rect.width // 2, rect.y + rect.height // 2)
 
 
 class MainIntegrationTests(unittest.TestCase):
@@ -175,38 +168,6 @@ class MainIntegrationTests(unittest.TestCase):
 
         self.assertFalse(session.controller.is_moving)
         np.testing.assert_array_equal(session.controller.q_current, pose)
-
-    def test_target_click_moves_only_the_target_marker(self):
-        session = self.new_session()
-        object_button = map_tool_buttons(self.layout.map)["object"]
-        session.handle_event(click_event(rect_center(object_button)), self.layout)
-        session.handle_event(
-            click_event(self.screen_for_world(-1.0, 0.5)), self.layout
-        )
-        placed_object = session.object_position.copy()
-
-        target_button = map_tool_buttons(self.layout.map)["target"]
-        session.handle_event(click_event(rect_center(target_button)), self.layout)
-        session.handle_event(click_event(self.screen_for_world(1.0, 1.0)), self.layout)
-
-        self.assertEqual(session.active_tool, "target")
-        self.assertIsNotNone(session.target_position)
-        self.assertTrue(session.controller.is_moving)
-        np.testing.assert_allclose(session.object_position, placed_object)
-
-    def test_object_placement_moves_only_the_object(self):
-        session = self.new_session()
-        object_button = map_tool_buttons(self.layout.map)["object"]
-        session.handle_event(click_event(rect_center(object_button)), self.layout)
-
-        place_screen = self.screen_for_world(-1.0, 0.5)
-        session.handle_event(click_event(place_screen), self.layout)
-
-        placed_object, _clamped = _ground_position_from_click(place_screen, self.layout)
-        np.testing.assert_allclose(session.object_position, placed_object)
-        self.assertIsNone(session.target_position)
-        self.assertIsNone(session.controller.source)
-        np.testing.assert_allclose(session.controller.q_current, self.home)
 
     def test_slider_drag_moves_now_and_keeps_only_the_latest_target(self):
         session = self.new_session()
@@ -353,9 +314,6 @@ class MainIntegrationTests(unittest.TestCase):
         self.assertIsNone(session.target_position)
         self.assertIsNone(session.controller.source)
         np.testing.assert_allclose(session.controller.q_current, self.home)
-        np.testing.assert_allclose(
-            session.object_position, np.array((0.9, 0.0, 0.9), dtype=float)
-        )
 
     def test_window_resize_resizes_the_panel_geometry(self):
         session = self.new_session()

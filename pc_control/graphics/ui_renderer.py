@@ -7,7 +7,7 @@ from OpenGL.GL import *
 
 from control_state import SIMULATION_CONFIG
 from ui.control_layout import calculate_control_geometry
-from ui.layout import map_canvas, map_pixels_per_unit, map_tool_buttons, world_to_map
+from ui.layout import map_canvas, map_pixels_per_unit, world_to_map
 
 
 class UIRenderer:
@@ -33,8 +33,6 @@ class UIRenderer:
         framebuffer_size,
         safe_radius,
         joint_angles,
-        active_tool,
-        object_position,
         target_position,
         tcp_position,
         status_text,
@@ -52,8 +50,6 @@ class UIRenderer:
         pixels_per_unit = self._draw_map(
             layout.map,
             safe_radius,
-            active_tool,
-            object_position,
             target_position,
             tcp_position,
         )
@@ -80,14 +76,13 @@ class UIRenderer:
         self.surface.blit(mode_surface, (layout.appbar.right - mode_surface.get_width() - 16, 13))
 
     def _draw_map(
-        self, rect, safe_radius, active_tool, object_position, target_position, tcp_position
+        self, rect, safe_radius, target_position, tcp_position
     ):
         pygame.draw.rect(self.surface, (255, 255, 255), self._pygame_rect(rect))
         pygame.draw.rect(self.surface, (208, 220, 221), self._pygame_rect(rect), 1)
         self._text("TOP VIEW  ·  X–Z", (rect.x + 12, rect.y + 8), self.font_body, (25, 52, 62))
         self._text("X to right   Z up   ·   model units", (rect.x + 12, rect.y + 25),
                    self.font_small, (92, 111, 119))
-        self._draw_map_tools(rect, active_tool)
 
         canvas = map_canvas(rect, padding=10, header_height=44, footer_height=20)
         canvas_rect = self._pygame_rect(canvas)
@@ -121,15 +116,6 @@ class UIRenderer:
                          (center[0], canvas.bottom), 2)
         pygame.draw.circle(self.surface, (31, 63, 76), center, 6)
 
-        object_point = world_to_map(
-            (object_position[0], object_position[2]), canvas, pixels_per_unit
-        )
-        pygame.draw.rect(
-            self.surface,
-            (38, 148, 105),
-            pygame.Rect(object_point[0] - 6, object_point[1] - 6, 12, 12),
-            border_radius=2,
-        )
         if tcp_position is not None:
             tcp_point = world_to_map((tcp_position[0], tcp_position[2]), canvas, pixels_per_unit)
             pygame.draw.circle(self.surface, (61, 94, 137), tcp_point, 4)
@@ -143,23 +129,9 @@ class UIRenderer:
 
         self.surface.set_clip(old_clip)
         self._text("Base", (rect.x + 12, rect.bottom - 17), self.font_small, (60, 81, 90))
-        self._text("Object", (rect.x + 66, rect.bottom - 17), self.font_small, (38, 126, 91))
-        self._text("TCP", (rect.x + 124, rect.bottom - 17), self.font_small, (61, 94, 137))
-        self._text("Target", (rect.x + 163, rect.bottom - 17), self.font_small, (183, 91, 35))
+        self._text("TCP", (rect.x + 66, rect.bottom - 17), self.font_small, (61, 94, 137))
+        self._text("Target", (rect.x + 105, rect.bottom - 17), self.font_small, (183, 91, 35))
         return pixels_per_unit
-
-    def _draw_map_tools(self, rect, active_tool):
-        buttons = map_tool_buttons(rect)
-        for tool, label in (("target", "TARGET"), ("object", "PLACE OBJECT")):
-            button = self._pygame_rect(buttons[tool])
-            selected = tool == active_tool
-            background = (222, 240, 235) if selected else (248, 250, 250)
-            border = (105, 163, 149) if selected else (207, 218, 220)
-            color = (18, 94, 78) if selected else (81, 100, 107)
-            pygame.draw.rect(self.surface, background, button, border_radius=4)
-            pygame.draw.rect(self.surface, border, button, 1, border_radius=4)
-            text = self.font_small.render(label, True, color)
-            self.surface.blit(text, text.get_rect(center=button.center))
 
     def _draw_controls(
         self,

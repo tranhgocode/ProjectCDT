@@ -5,7 +5,6 @@ from pc_control.ui.layout import (
     calculate_layout,
     map_canvas,
     map_pixels_per_unit,
-    map_tool_buttons,
     map_to_world,
     world_to_map,
 )
@@ -62,16 +61,6 @@ class WorkspaceLayoutTests(unittest.TestCase):
             map_pixels_per_unit(canvas, safe_radius=2.0, margin=0.5),
             min(canvas.width, canvas.height) / 5.0,
         )
-
-    def test_map_tool_buttons_are_in_header_and_do_not_overlap_the_map_canvas(self):
-        layout = calculate_layout(1280, 720)
-        buttons = map_tool_buttons(layout.map)
-        canvas = map_canvas(layout.map)
-
-        self.assertTrue(buttons["target"].contains((buttons["target"].x, buttons["target"].y)))
-        self.assertFalse(buttons["target"].contains((buttons["target"].right, buttons["target"].y)))
-        self.assertFalse(buttons["object"].contains((canvas.x, canvas.y)))
-        self.assertLessEqual(buttons["object"].right, layout.map.right)
 
 
 if __name__ == "__main__":

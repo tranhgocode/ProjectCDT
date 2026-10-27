@@ -89,22 +89,6 @@ def map_canvas(map_rect, padding=10, header_height=30, footer_height=0):
     )
 
 
-def map_tool_buttons(map_rect):
-    """Hit boxes for the two mutually exclusive map tools."""
-    gap = 5
-    padding = 10
-    target_width = min(76, max(58, (map_rect.width - 3 * padding - gap) // 3))
-    object_width = min(104, max(82, (map_rect.width - 3 * padding - gap) // 2))
-    height = 22
-    y = map_rect.y + 6
-    object_x = map_rect.right - padding - object_width
-    target_x = object_x - gap - target_width
-    return {
-        "target": Rect(target_x, y, target_width, height),
-        "object": Rect(object_x, y, object_width, height),
-    }
-
-
 def map_pixels_per_unit(canvas, safe_radius, margin=0.35):
     """Scale the safe model radius to fit inside the drawable map area."""
     span = 2 * (safe_radius + margin)

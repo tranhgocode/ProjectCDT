@@ -65,8 +65,6 @@ class ControlRenderingTests(unittest.TestCase):
                 (1280, 720),
                 2.36,
                 np.radians([45.0, 0.0, 0.0, 0.0]),
-                "target",
-                (0.0, 0.0, 0.0),
                 None,
                 (0.0, 1.0, 0.0),
                 "Ready",

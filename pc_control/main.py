@@ -17,7 +17,6 @@ from robot.kinematics import (
     _wrap_to_pi,
 )
 from robot.robot_builder import apply_joint_rotations, build_robot_4dof
-from robot.target_object import create_target_cube
 from simulation_controller import SimulationController
 from ui.control_panel import ControlPanel
 from ui.layout import (
@@ -25,7 +24,6 @@ from ui.layout import (
     map_canvas,
     map_pixels_per_unit,
     map_to_world,
-    map_tool_buttons,
 )
 
 
@@ -35,7 +33,6 @@ SIM_HOME_MOTOR_ANGLES_DEG = np.array([0.0, 0.86, -14.76], dtype=float)
 WRIST_HOME_DEG = 0.0
 MOTOR_TO_SIM_SIGNS = np.array([-1.0, 1.0, 1.0], dtype=float)
 
-DEFAULT_OBJECT_POSITION = (0.9, 0.0, 0.9)
 IDLE_STATUS_TEXT = "Click inside the map to choose a ground target."
 
 
@@ -83,12 +80,9 @@ class SimulationSession:
             motor_angles_to_sim_radians(SIM_HOME_MOTOR_ANGLES_DEG)
         )
         self.control_panel = ControlPanel(controls_rect)
-        # The green block is a placed object. A map click changes only the
-        # target marker.
-        self.object_position = np.array(DEFAULT_OBJECT_POSITION, dtype=float)
+        # A map click only moves the ground target marker.
         self.target_position = None
         self.status_text = IDLE_STATUS_TEXT
-        self.active_tool = "target"
 
     @property
     def tcp_position(self):
@@ -166,30 +160,7 @@ class SimulationSession:
     def _handle_map_click(self, position, layout):
         if not layout.map.contains(position):
             return
-        tool_buttons = map_tool_buttons(layout.map)
-        if tool_buttons["target"].contains(position):
-            self.active_tool = "target"
-            self.status_text = "Target tool selected. Click the map to move the robot."
-        elif tool_buttons["object"].contains(position):
-            self.active_tool = "object"
-            self.status_text = (
-                "Object placement selected. Placement does not move the robot."
-            )
-        elif self.active_tool == "object":
-            self._place_object(position, layout)
-        else:
-            self._move_to_map_target(position, layout)
-
-    def _place_object(self, position, layout):
-        placed_object, clamped = _ground_position_from_click(position, layout)
-        if placed_object is None:
-            return
-        self.object_position = placed_object
-        clamp_note = " (clamped to the safe model radius)" if clamped else ""
-        self.status_text = (
-            f"Object placed: X={self.object_position[0]:.2f}, "
-            f"Z={self.object_position[2]:.2f}{clamp_note}; robot unchanged."
-        )
+        self._move_to_map_target(position, layout)
 
     def _move_to_map_target(self, position, layout):
         result, error, clamped = _target_from_click(
@@ -287,8 +258,6 @@ def run_simulation():
 
     joints = build_robot_4dof(scene)
     session = SimulationSession(calculate_layout(*initial_size).controls)
-    object_cube = create_target_cube(scene, session.object_position, size=0.2)
-    placed_object_position = session.object_position.copy()
     clock = pygame.time.Clock()
     running = True
 
@@ -304,10 +273,6 @@ def run_simulation():
             for event in pygame.event.get():
                 if not session.handle_event(event, layout):
                     running = False
-
-            if not np.array_equal(session.object_position, placed_object_position):
-                object_cube.update_position(session.object_position)
-                placed_object_position = session.object_position.copy()
 
             q_current = session.step(clock.tick(60) / 1000.0)
             apply_joint_rotations(joints, q_current.tolist())
@@ -359,8 +324,6 @@ def run_simulation():
                 framebuffer_size,
                 SAFE_TARGET_RADIUS,
                 q_current,
-                session.active_tool,
-                object_cube.getPosition(),
                 session.target_position,
                 tcp_position,
                 session.status_text,

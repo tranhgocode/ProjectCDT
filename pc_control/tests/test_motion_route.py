@@ -40,7 +40,7 @@ class AutomaticMotionRouteTests(unittest.TestCase):
                     result = validate_motion_path(
                         previous,
                         leg.target_radians,
-                        base_then_arm=leg.base_then_arm,
+                        motor1_then_arm=leg.motor1_then_arm,
                     )
                     self.assertTrue(result.valid, result.error)
                     previous = np.array(leg.target_radians)
@@ -55,10 +55,10 @@ class AutomaticMotionRouteTests(unittest.TestCase):
         self.assertTrue(route.valid, route.error)
         self.assertEqual(route.kind, "direct")
         self.assertEqual(len(route.legs), 1)
-        self.assertTrue(route.legs[0].base_then_arm)
+        self.assertTrue(route.legs[0].motor1_then_arm)
         np.testing.assert_allclose(route.legs[0].target_radians, destination)
 
-    def test_fallback_yaws_first_then_lifts_sets_high_pose_and_lowers(self):
+    def test_fallback_rotates_motor1_then_lifts_sets_high_pose_and_lowers(self):
         destination = np.array(inverse_kinematics_optimized((1.0, 0.0, 1.0), HOME))
 
         route = plan_automatic_route(HOME, destination)
@@ -66,9 +66,9 @@ class AutomaticMotionRouteTests(unittest.TestCase):
         self.assertTrue(route.valid, route.error)
         self.assertEqual(route.kind, "raised-clearance")
         self.assertEqual(len(route.legs), 4)
-        yaw, raised, high, lowered = route.legs
-        np.testing.assert_allclose(yaw.target_radians[1:], HOME[1:])
-        self.assertAlmostEqual(yaw.target_radians[0], destination[0])
+        motor1_leg, raised, high, lowered = route.legs
+        np.testing.assert_allclose(motor1_leg.target_radians[1:], HOME[1:])
+        self.assertAlmostEqual(motor1_leg.target_radians[0], destination[0])
         self.assertAlmostEqual(np.degrees(raised.target_radians[1]), 90.0)
         np.testing.assert_allclose(high.target_radians[2:], destination[2:])
         np.testing.assert_allclose(lowered.target_radians, destination)

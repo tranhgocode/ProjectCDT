@@ -121,11 +121,11 @@ class ControlRenderingTests(unittest.TestCase):
         for index in range(4):
             self.assertFalse(
                 geometry.header.colliderect(geometry.current_values[index]),
-                f"header band overlaps the Q{index + 1} current value rect",
+                f"header band overlaps the Motor {index + 1} current value rect",
             )
             self.assertFalse(
                 geometry.header.colliderect(geometry.desired_values[index]),
-                f"header band overlaps the Q{index + 1} desired value rect",
+                f"header band overlaps the Motor {index + 1} desired value rect",
             )
         self.assertGreaterEqual(
             geometry.joint_rows[0].top,
@@ -133,7 +133,7 @@ class ControlRenderingTests(unittest.TestCase):
             "joint rows must start below the column heading band",
         )
 
-    def test_q1_value_rects_raster_without_column_heading_pixels(self):
+    def test_motor1_value_rects_raster_without_column_heading_pixels(self):
         self.draw_workspace(
             control_panel=self.panel,
             desired_angles_degrees=(90.0, 10.0, -20.0, 30.0),
@@ -150,16 +150,16 @@ class ControlRenderingTests(unittest.TestCase):
             region = pixels[rect.left:rect.right, rect.top:rect.bottom]
             self.assertFalse(
                 np.any(np.all(region == heading, axis=2)),
-                "column heading pixels leak into the Q1 value rectangle",
+                "column heading pixels leak into the Motor 1 value rectangle",
             )
             self.assertTrue(
                 np.any(np.all(region == np.array(value_color), axis=2)),
-                "the Q1 value text is missing from its own rectangle",
+                "the Motor 1 value text is missing from its own rectangle",
             )
             self.assertEqual(
                 self._text_pixel_size(rect),
                 self._reference_text_size(value_text, value_color),
-                "the Q1 value rectangle paints more glyphs than its own value",
+                "the Motor 1 value rectangle paints more glyphs than its own value",
             )
 
         header_pixels = pixels[

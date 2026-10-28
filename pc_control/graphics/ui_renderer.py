@@ -207,7 +207,7 @@ class UIRenderer:
             "DESIRED", desired_heading, self.font_small, (92, 111, 119)
         )
 
-        names = ("Q1 Base yaw", "Q2 Shoulder", "Q3 Elbow", "Q4 Wrist")
+        names = ("Motor 1", "Motor 2", "Motor 3", "Motor 4")
         for index, name in enumerate(names):
             self._draw_clipped_text(
                 name,

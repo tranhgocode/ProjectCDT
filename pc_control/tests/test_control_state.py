@@ -37,16 +37,16 @@ class SimulationPoseValidationTests(unittest.TestCase):
             with self.subTest(angles=angles):
                 self.assertFalse(validate_simulation_pose(angles).valid)
 
-    def test_pitch_joints_obey_documented_simulation_limits(self):
+    def test_motors234_obey_documented_simulation_limits(self):
         result = validate_simulation_pose(np.radians([0.0, 91.0, 0.0, 0.0]))
 
         self.assertFalse(result.valid)
-        self.assertIn("Q2", result.error)
+        self.assertIn("Motor 2", result.error)
         self.assertEqual(SIMULATION_CONFIG.joint_limits_degrees[1], (-90.0, 90.0))
         self.assertEqual(SIMULATION_CONFIG.joint_limits_degrees[2], (-180.0, 180.0))
         self.assertEqual(SIMULATION_CONFIG.joint_limits_degrees[3], (-180.0, 180.0))
 
-    def test_yaw_is_cyclic_and_configuration_is_simulation_only(self):
+    def test_motor1_is_cyclic_and_configuration_is_simulation_only(self):
         result = validate_simulation_pose(np.radians([-90.0, 0.0, 0.0, 0.0]))
 
         self.assertTrue(result.valid)

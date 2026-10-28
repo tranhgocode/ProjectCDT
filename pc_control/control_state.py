@@ -10,7 +10,7 @@ from robot.kinematics import GROUND_LEVEL, forward_kinematics_positions
 
 @dataclass(frozen=True)
 class SimulationConfig:
-    # Q1 is cyclic yaw. Q2-Q4 are model-space ranges, not hardware limits.
+    # Motor 1 is cyclic. Motors 2-4 use model ranges, not hardware limits.
     joint_limits_degrees: tuple[tuple[float, float] | None, ...]
     max_speed_degrees_per_second: float = 90.0
     manual_step_degrees: tuple[float, ...] = (1.0, 5.0)
@@ -32,7 +32,7 @@ class PoseValidation:
     joint_positions: tuple[np.ndarray, ...] | None = None
 
 
-def normalize_yaw(angle):
+def normalize_motor1_angle(angle):
     return angle % (2.0 * math.pi)
 
 
@@ -48,7 +48,7 @@ def validate_simulation_pose(angles, config=SIMULATION_CONFIG):
     if not np.isfinite(q).all():
         return PoseValidation(False, "Joint angles must be finite.")
 
-    q[0] = normalize_yaw(q[0])
+    q[0] = normalize_motor1_angle(q[0])
     for index, limits in enumerate(config.joint_limits_degrees):
         if limits is None:
             continue
@@ -57,7 +57,7 @@ def validate_simulation_pose(angles, config=SIMULATION_CONFIG):
         if not minimum <= angle_degrees <= maximum:
             return PoseValidation(
                 False,
-                f"Q{index + 1} outside model range [{minimum:g}, {maximum:g}] degrees.",
+                f"Motor {index + 1} outside model range [{minimum:g}, {maximum:g}] degrees.",
                 q,
             )
 

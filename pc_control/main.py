@@ -32,13 +32,13 @@ from ui.layout import (
 SAFE_TARGET_RADIUS = GROUND_TARGET_MAX_RADIUS - 0.02
 TWO_PI = 2 * math.pi
 SIM_HOME_MOTOR_ANGLES_DEG = np.array([0.0, 0.86, -14.76], dtype=float)
-WRIST_HOME_DEG = 0.0
+MOTOR4_HOME_DEG = 0.0
 MOTOR_TO_SIM_SIGNS = np.array([-1.0, 1.0, 1.0], dtype=float)
 
 IDLE_STATUS_TEXT = "Click inside the map to choose a ground target."
 
 
-def normalize_yaw(angle):
+def normalize_motor1_angle(angle):
     return angle % TWO_PI
 
 
@@ -47,9 +47,9 @@ def motor_angles_to_sim_radians(motor_angles_deg):
     if motor_angles_deg.shape != (3,):
         raise ValueError("Expected [motor1, motor2, motor3] angles in degrees")
 
-    yaw_deg, shoulder_deg, elbow_deg = motor_angles_deg * MOTOR_TO_SIM_SIGNS
-    q = np.radians([yaw_deg, shoulder_deg, elbow_deg, WRIST_HOME_DEG])
-    q[0] = normalize_yaw(q[0])
+    motor1_deg, motor2_deg, motor3_deg = motor_angles_deg * MOTOR_TO_SIM_SIGNS
+    q = np.radians([motor1_deg, motor2_deg, motor3_deg, MOTOR4_HOME_DEG])
+    q[0] = normalize_motor1_angle(q[0])
     return q
 
 
@@ -156,7 +156,7 @@ class SimulationSession:
             self._dispatch_panel_action(action)
 
     def _submit_target_to_link(self):
-        """Forward an accepted target as motor angles; Q4 stays reserved."""
+        """Forward an accepted target as motor angles; Motor 4 stays reserved."""
         self.motion_link.submit(
             sim_radians_to_motor_angles(self.controller.q_target)
         )
@@ -213,7 +213,7 @@ class SimulationSession:
         clamp_note = " (clamped to the safe model radius)" if clamped else ""
         self.status_text = (
             f"Target accepted: X={target_position[0]:.2f}, "
-            f"Z={target_position[2]:.2f}{clamp_note}; base then arm with speed limit."
+            f"Z={target_position[2]:.2f}{clamp_note}; Motor 1 then Motors 2-4 with speed limit."
         )
 
 
@@ -254,7 +254,7 @@ def _target_from_click(position, layout, current_angles):
         return None, "No IK solution; the current pose was kept.", clamped
 
     destination = np.array(solution, dtype=float)
-    destination[0] = normalize_yaw(destination[0])
+    destination[0] = normalize_motor1_angle(destination[0])
     safe, _heights = check_ground_collision(destination)
     if not safe:
         return None, "Ground-contact check rejected the target; pose was kept.", clamped

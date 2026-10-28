@@ -38,14 +38,14 @@ class ClickTargetTests(unittest.TestCase):
         self.home = motor_angles_to_sim_radians(SIM_HOME_MOTOR_ANGLES_DEG)
 
     def test_fixed_targets_in_all_four_xz_quadrants_match_the_baseline_ik(self):
-        expected_yaws = {
+        expected_motor1_angles = {
             (1.0, 1.0): 45.0,
             (-1.0, 1.0): 315.0,
             (-1.0, -1.0): 225.0,
             (1.0, -1.0): 135.0,
         }
 
-        for (x, z), expected_yaw in expected_yaws.items():
+        for (x, z), expected_motor1_angle in expected_motor1_angles.items():
             with self.subTest(x=x, z=z):
                 screen = world_to_map((x, z), self.canvas, self.pixels_per_unit)
                 result, error, clamped = _target_from_click(screen, self.layout, self.home)
@@ -54,7 +54,7 @@ class ClickTargetTests(unittest.TestCase):
                 self.assertFalse(clamped)
                 self.assertIsNotNone(result)
                 target, destination = result
-                self.assertAlmostEqual(np.degrees(destination[0]), expected_yaw, delta=0.1)
+                self.assertAlmostEqual(np.degrees(destination[0]), expected_motor1_angle, delta=0.1)
                 self.assertTrue(check_ground_collision(destination)[0])
                 end_effector, _ = forward_kinematics_direct(destination, degrees=False)
                 np.testing.assert_allclose(end_effector, target, atol=0.01)

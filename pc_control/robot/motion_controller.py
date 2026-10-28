@@ -5,7 +5,7 @@ import math
 
 import numpy as np
 
-from control_state import SIMULATION_CONFIG, normalize_yaw, validate_simulation_pose
+from control_state import SIMULATION_CONFIG, normalize_motor1_angle, validate_simulation_pose
 
 
 @dataclass(frozen=True)
@@ -16,8 +16,8 @@ class MotionPathValidation:
     failing_sample_index: int | None = None
 
 
-def shortest_yaw_delta(current, target):
-    """Return the signed shortest angular difference in radians."""
+def shortest_motor1_delta(current, target):
+    """Return Motor 1's signed shortest angular difference in radians."""
     return (target - current + math.pi) % (2.0 * math.pi) - math.pi
 
 
@@ -29,7 +29,7 @@ def _pose_array(angles):
 
 
 def interpolate_joint_pose(start, end, fraction):
-    """Interpolate all joints with one fraction and shortest-path yaw."""
+    """Interpolate Motors 1-4 with shortest-path rotation for Motor 1."""
     start_pose = _pose_array(start)
     end_pose = _pose_array(end)
     if not math.isfinite(fraction) or not 0.0 <= fraction <= 1.0:
@@ -41,14 +41,14 @@ def interpolate_joint_pose(start, end, fraction):
         pose = end_pose.copy()
     else:
         pose = start_pose + (end_pose - start_pose) * fraction
-    yaw_delta = shortest_yaw_delta(start_pose[0], end_pose[0])
-    pose[0] = normalize_yaw(start_pose[0] + yaw_delta * fraction)
+    motor1_delta = shortest_motor1_delta(start_pose[0], end_pose[0])
+    pose[0] = normalize_motor1_angle(start_pose[0] + motor1_delta * fraction)
     return pose
 
 
 def _sample_segment(start, end, step_degrees):
     delta = end - start
-    delta[0] = shortest_yaw_delta(start[0], end[0])
+    delta[0] = shortest_motor1_delta(start[0], end[0])
     largest_step = max(abs(np.degrees(delta)))
     count = max(1, math.ceil(largest_step / step_degrees))
     return tuple(
@@ -57,7 +57,7 @@ def _sample_segment(start, end, step_degrees):
     )
 
 
-def sample_joint_path(start, end, config=SIMULATION_CONFIG, base_then_arm=False):
+def sample_joint_path(start, end, config=SIMULATION_CONFIG, motor1_then_arm=False):
     """Sample a path at no more than the configured degrees per joint."""
     start_pose = _pose_array(start)
     end_pose = _pose_array(end)
@@ -65,13 +65,13 @@ def sample_joint_path(start, end, config=SIMULATION_CONFIG, base_then_arm=False)
     if not math.isfinite(step_degrees) or step_degrees <= 0:
         raise ValueError("sample_step_degrees must be positive and finite")
 
-    if not base_then_arm:
+    if not motor1_then_arm:
         return _sample_segment(start_pose, end_pose, step_degrees)
 
-    yaw_end = start_pose.copy()
-    yaw_end[0] = normalize_yaw(end_pose[0])
-    base_samples = _sample_segment(start_pose, yaw_end, step_degrees)
-    arm_samples = _sample_segment(yaw_end, end_pose, step_degrees)
+    motor1_end = start_pose.copy()
+    motor1_end[0] = normalize_motor1_angle(end_pose[0])
+    base_samples = _sample_segment(start_pose, motor1_end, step_degrees)
+    arm_samples = _sample_segment(motor1_end, end_pose, step_degrees)
     return base_samples + arm_samples[1:]
 
 
@@ -79,7 +79,7 @@ def validate_motion_path(
     start,
     end,
     config=SIMULATION_CONFIG,
-    base_then_arm=False,
+    motor1_then_arm=False,
 ):
     """Validate endpoints and every interpolated sample for model bounds/floor."""
     start_check = validate_simulation_pose(start, config)
@@ -94,7 +94,7 @@ def validate_motion_path(
         start_check.angles_radians,
         end_check.angles_radians,
         config,
-        base_then_arm,
+        motor1_then_arm,
     )
     for index, pose in enumerate(samples):
         sample_check = validate_simulation_pose(pose, config)

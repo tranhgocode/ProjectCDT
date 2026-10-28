@@ -19,28 +19,31 @@ def _wrap_to_pi(angle):
 
 def _joint_positions_from_radians(angles):
     """
-    Return [base, elbow, wrist, end_effector] using the same convention as
-    robot_builder.apply_joint_rotations:
-      - angles are radians
-      - yaw rotates around Y
-      - pitch 0 means each link points horizontally along +Z
-      - positive pitch raises the link
+    Return positions [Motor 2, Motor 3, Motor 4, TCP] using the same
+    convention as robot_builder.apply_joint_rotations:
+      - angles are radians in Motor 1, Motor 2, Motor 3, Motor 4 order
+      - Motor 1 rotates around Y
+      - zero arm angle means each link points horizontally along +Z
+      - positive Motor 2-4 angles raise their link relative to its parent
     """
-    yaw, shoulder, elbow, wrist = np.asarray(angles, dtype=float)
+    motor1_angle, motor2_angle, motor3_angle, motor4_angle = np.asarray(
+        angles, dtype=float
+    )
 
     base_pos = np.array([0.0, BASE_HEIGHT, 0.0], dtype=float)
     positions = [base_pos]
     pos = base_pos.copy()
-    total_pitch = 0.0
+    total_arm_angle = 0.0
 
-    for length, joint_angle in zip(LINK_LENGTHS, (shoulder, elbow, wrist)):
-        total_pitch += joint_angle
-        horizontal = length * math.cos(total_pitch)
+    arm_angles = (motor2_angle, motor3_angle, motor4_angle)
+    for length, joint_angle in zip(LINK_LENGTHS, arm_angles):
+        total_arm_angle += joint_angle
+        horizontal = length * math.cos(total_arm_angle)
         pos = pos + np.array(
             [
-                horizontal * math.sin(yaw),
-                length * math.sin(total_pitch),
-                horizontal * math.cos(yaw),
+                horizontal * math.sin(motor1_angle),
+                length * math.sin(total_arm_angle),
+                horizontal * math.cos(motor1_angle),
             ],
             dtype=float,
         )
@@ -195,11 +198,13 @@ def inverse_kinematics_optimized(target, current_angles):
     tx, _, tz = np.asarray(target, dtype=float)
     current_angles = np.asarray(current_angles, dtype=float)
 
-    q_yaw = current_angles[0] + _wrap_to_pi(math.atan2(tx, tz) - current_angles[0])
+    motor1_angle = current_angles[0] + _wrap_to_pi(
+        math.atan2(tx, tz) - current_angles[0]
+    )
     r_target = math.hypot(tx, tz)
 
-    # With the cup vertical, the wrist must be L3 above the ground and has
-    # the same horizontal radius as the target.
+    # With the cup vertical, the Motor 4 joint must be L3 above the ground
+    # and have the same horizontal radius as the target.
     r_rel = r_target
     y_rel = (GROUND_LEVEL + L3) - BASE_HEIGHT
     d_sq = r_rel**2 + y_rel**2
@@ -208,19 +213,21 @@ def inverse_kinematics_optimized(target, current_angles):
     if d > L1 + L2 + 1e-9 or d < abs(L1 - L2) - 1e-9 or d <= 1e-12:
         return None
 
-    cos_elbow = (d_sq - L1**2 - L2**2) / (2 * L1 * L2)
-    cos_elbow = float(np.clip(cos_elbow, -1.0, 1.0))
-    elbow_abs = math.acos(cos_elbow)
+    cos_motor3 = (d_sq - L1**2 - L2**2) / (2 * L1 * L2)
+    cos_motor3 = float(np.clip(cos_motor3, -1.0, 1.0))
+    motor3_abs = math.acos(cos_motor3)
     alpha = math.atan2(y_rel, r_rel)
 
     candidates = []
-    for elbow in (-elbow_abs, elbow_abs):
-        shoulder = alpha - math.atan2(
-            L2 * math.sin(elbow),
-            L1 + L2 * math.cos(elbow),
+    for motor3_angle in (-motor3_abs, motor3_abs):
+        motor2_angle = alpha - math.atan2(
+            L2 * math.sin(motor3_angle),
+            L1 + L2 * math.cos(motor3_angle),
         )
-        wrist = -math.pi / 2 - shoulder - elbow
-        candidate = np.array([q_yaw, shoulder, elbow, wrist], dtype=float)
+        motor4_angle = -math.pi / 2 - motor2_angle - motor3_angle
+        candidate = np.array(
+            [motor1_angle, motor2_angle, motor3_angle, motor4_angle], dtype=float
+        )
         safe, heights = check_ground_collision(candidate)
 
         if safe:

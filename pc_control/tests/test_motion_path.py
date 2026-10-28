@@ -14,7 +14,7 @@ from control_state import SIMULATION_CONFIG, validate_simulation_pose  # noqa: E
 from robot.motion_controller import (  # noqa: E402
     interpolate_joint_pose,
     sample_joint_path,
-    shortest_yaw_delta,
+    shortest_motor1_delta,
     validate_motion_path,
 )
 
@@ -32,18 +32,18 @@ class MotionPathTests(unittest.TestCase):
         self.assertIn("ground", result.error.lower())
         self.assertIsNotNone(result.failing_sample_index)
 
-    def test_yaw_crosses_zero_on_the_shortest_path_with_one_degree_samples(self):
+    def test_motor1_crosses_zero_on_the_shortest_path_with_one_degree_samples(self):
         start = np.radians([359.0, 0.0, 0.0, 0.0])
         end = np.radians([1.0, 0.0, 0.0, 0.0])
 
         samples = sample_joint_path(start, end)
-        yaw_steps = [
-            abs(math.degrees(shortest_yaw_delta(a[0], b[0])))
+        motor1_steps = [
+            abs(math.degrees(shortest_motor1_delta(a[0], b[0])))
             for a, b in zip(samples, samples[1:])
         ]
 
         self.assertEqual(len(samples), 3)
-        self.assertTrue(all(step <= SIMULATION_CONFIG.sample_step_degrees for step in yaw_steps))
+        self.assertTrue(all(step <= SIMULATION_CONFIG.sample_step_degrees for step in motor1_steps))
         self.assertAlmostEqual(math.degrees(samples[1][0]), 0.0, places=6)
         self.assertTrue(validate_motion_path(start, end).valid)
 
@@ -57,19 +57,19 @@ class MotionPathTests(unittest.TestCase):
         self.assertIn("end pose", result.error.lower())
         self.assertEqual(result.sample_count, 0)
 
-    def test_elevated_path_and_base_then_arm_phase_order(self):
+    def test_elevated_path_and_motor1_then_arm_phase_order(self):
         elevated_start = np.radians([0.0, 0.0, 0.0, 0.0])
         elevated_end = np.radians([45.0, 30.0, -30.0, 0.0])
         elevated = validate_motion_path(
-            elevated_start, elevated_end, base_then_arm=True
+            elevated_start, elevated_end, motor1_then_arm=True
         )
         self.assertTrue(elevated.valid, elevated.error)
         elevated_samples = sample_joint_path(
-            elevated_start, elevated_end, base_then_arm=True
+            elevated_start, elevated_end, motor1_then_arm=True
         )
         for start, end in zip(elevated_samples, elevated_samples[1:]):
             delta = end - start
-            delta[0] = shortest_yaw_delta(start[0], end[0])
+            delta[0] = shortest_motor1_delta(start[0], end[0])
             self.assertLessEqual(
                 max(abs(np.degrees(delta))),
                 SIMULATION_CONFIG.sample_step_degrees + 1e-9,
@@ -77,7 +77,7 @@ class MotionPathTests(unittest.TestCase):
 
         home = np.radians([0.0, 0.86, -14.76, 0.0])
         ground = np.radians([45.0, 42.329, -106.275, -26.054])
-        samples = sample_joint_path(home, ground, base_then_arm=True)
+        samples = sample_joint_path(home, ground, motor1_then_arm=True)
         base_sample_count = 46
         self.assertTrue(
             all(np.allclose(sample[1:], home[1:]) for sample in samples[:base_sample_count])
@@ -85,7 +85,7 @@ class MotionPathTests(unittest.TestCase):
         self.assertAlmostEqual(samples[base_sample_count - 1][0], ground[0])
         self.assertNotAlmostEqual(samples[base_sample_count][1], home[1])
 
-        ground_path = validate_motion_path(home, ground, base_then_arm=True)
+        ground_path = validate_motion_path(home, ground, motor1_then_arm=True)
         self.assertFalse(ground_path.valid)
         self.assertIn("ground", ground_path.error.lower())
 

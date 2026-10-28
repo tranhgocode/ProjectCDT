@@ -5,24 +5,26 @@ def encode_move(seq: int, angles_rad) -> str:
     """
     Encode joint angles thành lệnh $M cho STM32.
 
-    angles_rad: iterable [Q1, Q2, Q3, Q4] theo radian
-      Q1 (yaw)      → angle1 (Motor 1)
-      Q2 (shoulder) → angle2 (Motor 2)
-      Q3 (elbow)    → angle3 (Motor 3)
-      Q4 (wrist)    → reserved, chưa gửi (firmware chưa hỗ trợ M4)
+    angles_rad: iterable [Motor 1, Motor 2, Motor 3, Motor 4] theo radian
+      Motor 1 → angle1 (xoay đế)
+      Motor 2 → angle2 (vai)
+      Motor 3 → angle3 (khuỷu)
+      Motor 4 → dự phòng, chưa gửi (firmware chưa hỗ trợ M4)
 
     Trả về chuỗi "$M,{seq},{a1},{a2},{a3}\n" sẵn sàng gửi qua serial.
     Góc được làm tròn sang centidegree (×100), clamp [-18000, 18000].
     seq tự động wrap 0–255.
     """
-    q1, q2, q3 = float(angles_rad[0]), float(angles_rad[1]), float(angles_rad[2])
+    motor1_angle = float(angles_rad[0])
+    motor2_angle = float(angles_rad[1])
+    motor3_angle = float(angles_rad[2])
 
     def _to_centideg(rad: float) -> int:
         return max(-18000, min(18000, round(math.degrees(rad) * 100)))
 
-    a1 = _to_centideg(q1)
-    a2 = _to_centideg(q2)
-    a3 = _to_centideg(q3)
+    a1 = _to_centideg(motor1_angle)
+    a2 = _to_centideg(motor2_angle)
+    a3 = _to_centideg(motor3_angle)
     s = int(seq) & 0xFF
     return f"$M,{s},{a1},{a2},{a3}\n"
 

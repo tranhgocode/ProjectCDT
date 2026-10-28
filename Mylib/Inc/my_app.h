@@ -56,30 +56,18 @@
 
 /** @brief Chiều tiến của Motor1 khi góc đích lớn hơn góc hiện tại. */
 #define MY_APP_MOTOR1_FORWARD_DIR               MY_APP_MOTOR_DIR_CCW
-
-/** @brief Tử số tỉ lệ bước của Motor1. */
-#define MY_APP_MOTOR1_STEP_SCALE_NUM            90U
-
-/** @brief Mẫu số tỉ lệ bước của Motor1. */
-#define MY_APP_MOTOR1_STEP_SCALE_DEN            20U
+#define MY_APP_MOTOR1_STEP_SCALE_NUM            90U         // Tử số tỉ lệ bước của Motor1
+#define MY_APP_MOTOR1_STEP_SCALE_DEN            20U         // Mẫu số tỉ lệ bước của Motor1
 
 /** @brief Chiều tiến của Motor2 khi góc đích lớn hơn góc hiện tại. */
 #define MY_APP_MOTOR2_FORWARD_DIR               MY_APP_MOTOR_DIR_CW
-
-/** @brief Tử số tỉ lệ bước của Motor2. */
-#define MY_APP_MOTOR2_STEP_SCALE_NUM            90U
-
-/** @brief Mẫu số tỉ lệ bước của Motor2. */
-#define MY_APP_MOTOR2_STEP_SCALE_DEN            21U
+#define MY_APP_MOTOR2_STEP_SCALE_NUM            90U         // Tử số tỉ lệ bước của Motor2
+#define MY_APP_MOTOR2_STEP_SCALE_DEN            21U         // Mẫu số tỉ lệ bước của Motor2
 
 /** @brief Chiều tiến của Motor3 khi góc đích lớn hơn góc hiện tại. */
 #define MY_APP_MOTOR3_FORWARD_DIR               MY_APP_MOTOR_DIR_CCW
-
-/** @brief Tử số tỉ lệ bước của Motor3. */
-#define MY_APP_MOTOR3_STEP_SCALE_NUM            90U
-
-/** @brief Mẫu số tỉ lệ bước của Motor3. */
-#define MY_APP_MOTOR3_STEP_SCALE_DEN            21U
+#define MY_APP_MOTOR3_STEP_SCALE_NUM            90U         // Tử số tỉ lệ bước của Motor3  
+#define MY_APP_MOTOR3_STEP_SCALE_DEN            21U         // Mẫu số tỉ lệ bước của Motor3
 
 /* Cài đặt chế độ quỹ đạo ------------------------------------------------- */
 

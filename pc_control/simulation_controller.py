@@ -8,7 +8,7 @@ import numpy as np
 from control_state import SIMULATION_CONFIG, validate_simulation_pose
 from robot.motion_controller import (
     interpolate_joint_pose,
-    shortest_yaw_delta,
+    shortest_motor1_delta,
     validate_motion_path,
 )
 from robot.motion_route import MotionLeg, MotionRoute, plan_automatic_route
@@ -114,7 +114,7 @@ class SimulationController:
         if not pose.valid:
             return self._reject_manual(pose.error)
         path = validate_motion_path(
-            self._q_current, pose.angles_radians, self.config, base_then_arm=False
+            self._q_current, pose.angles_radians, self.config, motor1_then_arm=False
         )
         if not path.valid:
             return self._reject_manual(path.error)
@@ -145,11 +145,11 @@ class SimulationController:
         current = self._q_current.copy()
         for leg in legs:
             target = np.asarray(leg.target_radians, dtype=float).copy()
-            if leg.base_then_arm:
-                yaw_target = current.copy()
-                yaw_target[0] = target[0]
-                segments.append(self._make_segment(current, yaw_target))
-                current = yaw_target
+            if leg.motor1_then_arm:
+                motor1_target = current.copy()
+                motor1_target[0] = target[0]
+                segments.append(self._make_segment(current, motor1_target))
+                current = motor1_target
             segments.append(self._make_segment(current, target))
             current = target
         return tuple(segments)
@@ -157,7 +157,7 @@ class SimulationController:
     @staticmethod
     def _make_segment(start, end):
         delta = end - start
-        delta[0] = shortest_yaw_delta(start[0], end[0])
+        delta[0] = shortest_motor1_delta(start[0], end[0])
         return _MotionSegment(start.copy(), end.copy(), float(np.max(np.abs(delta))))
 
     def update(self, dt):

@@ -12,7 +12,7 @@ from robot.motion_controller import validate_motion_path
 @dataclass(frozen=True)
 class MotionLeg:
     target_radians: tuple[float, float, float, float]
-    base_then_arm: bool = False
+    motor1_then_arm: bool = False
 
 
 @dataclass(frozen=True)
@@ -23,8 +23,8 @@ class MotionRoute:
     error: str | None = None
 
 
-def _leg(target, base_then_arm=False):
-    return MotionLeg(tuple(float(angle) for angle in target), base_then_arm)
+def _leg(target, motor1_then_arm=False):
+    return MotionLeg(tuple(float(angle) for angle in target), motor1_then_arm)
 
 
 def _invalid_route(message):
@@ -42,35 +42,35 @@ def plan_automatic_route(start, destination, config=SIMULATION_CONFIG):
 
     current = start_check.angles_radians
     target = end_check.angles_radians
-    direct = validate_motion_path(current, target, config, base_then_arm=True)
+    direct = validate_motion_path(current, target, config, motor1_then_arm=True)
     if direct.valid:
-        return MotionRoute(True, "direct", (_leg(target, base_then_arm=True),))
+        return MotionRoute(True, "direct", (_leg(target, motor1_then_arm=True),))
 
-    yaw_pose = current.copy()
-    yaw_pose[0] = target[0]
-    raised_pose = yaw_pose.copy()
+    motor1_pose = current.copy()
+    motor1_pose[0] = target[0]
+    raised_pose = motor1_pose.copy()
     raised_pose[1] = math.radians(90.0)
     high_pose = raised_pose.copy()
     high_pose[2:4] = target[2:4]
     fallback_legs = (
-        ("yaw rotation", yaw_pose, True),
-        ("shoulder lift", raised_pose, False),
+        ("Motor 1 rotation", motor1_pose, True),
+        ("Motor 2 lift", raised_pose, False),
         ("high arm reposition", high_pose, False),
-        ("shoulder lower", target, False),
+        ("Motor 2 lower", target, False),
     )
 
     previous = current
     legs = []
-    for label, waypoint, base_then_arm in fallback_legs:
+    for label, waypoint, motor1_then_arm in fallback_legs:
         result = validate_motion_path(
-            previous, waypoint, config, base_then_arm=base_then_arm
+            previous, waypoint, config, motor1_then_arm=motor1_then_arm
         )
         if not result.valid:
             return _invalid_route(
                 f"Direct path rejected ({direct.error}); fallback {label} failed: "
                 f"{result.error}"
             )
-        legs.append(_leg(waypoint, base_then_arm))
+        legs.append(_leg(waypoint, motor1_then_arm))
         previous = np.asarray(waypoint, dtype=float)
 
     return MotionRoute(True, "raised-clearance", tuple(legs))

@@ -194,13 +194,13 @@ class ControlPanel:
             return self._error("Joint angle must be finite.")
         if index == 0:
             if not -360.0 <= value <= 360.0:
-                return self._error("Q1 is outside model range [-360, 360] degrees.")
+                return self._error("Motor 1 is outside model range [-360, 360] degrees.")
             value %= 360.0
         else:
             minimum, maximum = self.config.joint_limits_degrees[index]
             if not minimum <= value <= maximum:
                 return self._error(
-                    f"Q{index + 1} is outside model range "
+                    f"Motor {index + 1} is outside model range "
                     f"[{minimum:g}, {maximum:g}] degrees."
                 )
 

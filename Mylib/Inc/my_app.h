@@ -16,6 +16,25 @@
 /** @brief Bật một tính năng firmware tùy chọn lúc biên dịch. */
 #define MY_APP_MODULE_ENABLED                   1U
 
+/** @brief Chỉ đo AS5600; giữ driver motor tắt và bỏ qua lệnh chuyển động. */
+#ifndef MY_APP_SENSOR_MONITOR_ONLY
+#define MY_APP_SENSOR_MONITOR_ONLY              MY_APP_MODULE_ENABLED
+#endif
+
+/* Từ chối cấu hình sai thay vì vô tình biên dịch nhánh điều khiển motor. */
+#ifdef __cplusplus
+static_assert((MY_APP_SENSOR_MONITOR_ONLY == MY_APP_MODULE_DISABLED) ||
+              (MY_APP_SENSOR_MONITOR_ONLY == MY_APP_MODULE_ENABLED),
+              "MY_APP_SENSOR_MONITOR_ONLY must be 0 or 1");
+#else
+_Static_assert((MY_APP_SENSOR_MONITOR_ONLY == MY_APP_MODULE_DISABLED) ||
+               (MY_APP_SENSOR_MONITOR_ONLY == MY_APP_MODULE_ENABLED),
+               "MY_APP_SENSOR_MONITOR_ONLY must be 0 or 1");
+#endif
+
+/** @brief Chu kỳ mục tiêu gửi ba góc AS5600 qua USB CDC, mili giây. */
+#define MY_APP_SENSOR_MONITOR_PERIOD_MS         50U
+
 /** @brief Chỉ dùng đơn vị thô của AS5600; bỏ qua chuyển đổi float độ/radian. */
 #define MY_APP_AS5600_FLOAT_UNITS               MY_APP_MODULE_DISABLED
 
@@ -98,7 +117,7 @@
 #define MY_APP_KALMAN_FAST_TRACK_CDEG           1000.0f
 
 /**
- * @brief  Khởi tạo tầng ứng dụng và module điều khiển yaw.
+ * @brief  Khởi tạo ứng dụng theo chế độ đo hoặc điều khiển đã chọn.
  */
 void my_app_init(void);
 

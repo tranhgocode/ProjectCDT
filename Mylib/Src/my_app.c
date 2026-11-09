@@ -1,11 +1,135 @@
 /**
  * @file    my_app.c
- * @brief   Tầng ứng dụng: binary frame 20B + lệnh text "a b c" qua USB CDC.
+ * @brief   Đo AS5600 hoặc điều khiển motor qua USB CDC theo cấu hình build.
  * @author  Lap4all
  * @date    2026-06-10
  */
 
 #include "my_app.h"
+
+#if (MY_APP_SENSOR_MONITOR_ONLY == MY_APP_MODULE_ENABLED)
+
+#include "command.h"
+#include "i2c.h"
+#include "as5600.h"
+#include "tca9548a.h"
+#include <stdio.h>
+
+#define MY_APP_SENSOR_I2C_TIMEOUT_MS    10U
+#define MY_APP_SENSOR_COUNT             3U
+
+static uint32_t s_sensor_sequence;
+static uint32_t s_sensor_last_tick_ms;
+/* USB giữ con trỏ đến buffer cho tới khi hoàn tất truyền. */
+static char s_sensor_tx_buffer[128];
+
+static void prv_ReadSensor(uint8_t channel, int32_t *raw, int32_t *status)
+{
+    uint8_t channel_mask = (uint8_t)(1U << channel);
+    uint8_t registers[3] = {0U};
+    uint8_t disabled_mask = 0U;
+
+    *raw = -1;
+    *status = -1;
+    if (HAL_I2C_Master_Transmit(&hi2c1, TCA9548A_BASE_ADDR << 1,
+                               &channel_mask, 1U,
+                               MY_APP_SENSOR_I2C_TIMEOUT_MS) == HAL_OK)
+    {
+        /* STATUS, RAW_ANGLE_H, RAW_ANGLE_L liên tiếp; không đổi cấu hình. */
+        *status = -2;
+        if (HAL_I2C_Mem_Read(&hi2c1, AS5600_I2C_ADDR << 1,
+                            AS5600_REG_STATUS, I2C_MEMADD_SIZE_8BIT,
+                            registers, sizeof(registers),
+                            MY_APP_SENSOR_I2C_TIMEOUT_MS) == HAL_OK)
+        {
+            *raw = (int32_t)(((uint16_t)registers[1] << 8 |
+                              registers[2]) & 0x0FFFU);
+            *status = (int32_t)registers[0];
+        }
+    }
+
+    /* Đóng nhánh sau mỗi lần đọc, kể cả khi chọn kênh hoặc đọc bị lỗi. */
+    if (HAL_I2C_Master_Transmit(&hi2c1, TCA9548A_BASE_ADDR << 1,
+                               &disabled_mask, 1U,
+                               MY_APP_SENSOR_I2C_TIMEOUT_MS) != HAL_OK)
+    {
+        *raw = -1;
+        *status = -3;
+    }
+}
+
+static void prv_SendSensorSample(uint32_t tick_ms)
+{
+    int32_t raw[MY_APP_SENSOR_COUNT];
+    int32_t status[MY_APP_SENSOR_COUNT];
+    uint8_t checksum = 0U;
+    int length = 0;
+
+    for (uint8_t channel = 0U; channel < MY_APP_SENSOR_COUNT; channel++)
+    {
+        prv_ReadSensor(channel, &raw[channel], &status[channel]);
+    }
+
+    length = snprintf(s_sensor_tx_buffer, sizeof(s_sensor_tx_buffer),
+                      "$S,%lu,%lu,%ld,%ld,%ld,%ld,%ld,%ld",
+                      (unsigned long)s_sensor_sequence++,
+                      (unsigned long)tick_ms,
+                      (long)raw[0], (long)status[0],
+                      (long)raw[1], (long)status[1],
+                      (long)raw[2], (long)status[2]);
+    if ((length <= 0) || (length >= (int)sizeof(s_sensor_tx_buffer) - 5))
+    {
+        return;
+    }
+    for (int index = 1; index < length; index++)
+    {
+        checksum ^= (uint8_t)s_sensor_tx_buffer[index];
+    }
+    (void)snprintf(&s_sensor_tx_buffer[length],
+                   sizeof(s_sensor_tx_buffer) - (size_t)length,
+                   "*%02X\r\n", (unsigned int)checksum);
+    Command_UsbSendBuffer((uint8_t *)s_sensor_tx_buffer,
+                         (uint16_t)(length + 5));
+}
+
+void my_app_init(void)
+{
+    /* EN active-low: không khởi tạo controller, UART driver hay STEP PWM. */
+    HAL_GPIO_WritePin(EN_1_GPIO_Port, EN_1_Pin, GPIO_PIN_SET);
+    HAL_GPIO_WritePin(EN_2_GPIO_Port, EN_2_Pin, GPIO_PIN_SET);
+    HAL_GPIO_WritePin(EN_3_GPIO_Port, EN_3_Pin, GPIO_PIN_SET);
+    s_sensor_sequence = 0U;
+    s_sensor_last_tick_ms = HAL_GetTick();
+}
+
+void my_app_process(void)
+{
+    uint32_t now_ms = HAL_GetTick();
+    char ignored_line[128];
+
+    /* Chỉ rút dữ liệu RX, không chuyển bất kỳ lệnh nào sang motion task. */
+    for (uint8_t index = 0U; index < 4U; index++)
+    {
+        if (USB_RX_GetLine(ignored_line, sizeof(ignored_line)) == 0)
+        {
+            break;
+        }
+    }
+    if (!Command_UsbIsReady())
+    {
+        return;
+    }
+    if ((uint32_t)(now_ms - s_sensor_last_tick_ms) <
+        MY_APP_SENSOR_MONITOR_PERIOD_MS)
+    {
+        return;
+    }
+    s_sensor_last_tick_ms = now_ms;
+    prv_SendSensorSample(now_ms);
+}
+
+#elif (MY_APP_SENSOR_MONITOR_ONLY == MY_APP_MODULE_DISABLED)
+
 #include "my_controller.h"
 #include "command.h"
 #include "traj_runner.h"
@@ -330,3 +454,7 @@ void my_app_process(void)
         break;
     }
 }
+
+#else
+#error "MY_APP_SENSOR_MONITOR_ONLY must be 0 or 1"
+#endif /* MY_APP_SENSOR_MONITOR_ONLY */

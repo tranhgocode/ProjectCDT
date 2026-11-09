@@ -44,6 +44,7 @@ env/
 .coverage.*
 htmlcov/
 *.egg-info/
+/pc_control/tests/
 
 # Python application runtime output and local configuration
 .env
@@ -63,6 +64,7 @@ htmlcov/
 /Docs/change.md
 /Docs/plans.md
 output_agent/*
+/graphify-out/
 
 # Editors and operating systems
 /.vscode/

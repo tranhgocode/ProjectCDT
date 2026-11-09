@@ -1,8 +1,8 @@
 """Headless-friendly state for the bottom serial connection and log bar.
 
-This bar owns only port listing/selection, the traffic log, and scrolling.
-It never opens a serial port itself; connecting arrives with the
-Connect/Disconnect slice.
+This bar owns port selection, the traffic log, scrolling and RobotSerial's
+connection lifecycle. A session can block Connect while drawing; failed
+disconnects retain the resource so its state is not silently treated as closed.
 """
 
 from collections import deque
@@ -65,6 +65,8 @@ class CommBar:
         self.dropdown_open = False
         self.connected = False
         self.link = None
+        self.connection_block_reason = None
+        self.disconnect_error = None
         self.scroll_offset = 0
         self.log: deque[LogEntry] = deque(maxlen=LOG_CAPACITY)
 
@@ -106,6 +108,9 @@ class CommBar:
 
     def connect(self):
         """Open the selected port through RobotSerial; stay offline on error."""
+        if self.connection_block_reason or self.disconnect_error:
+            self.add_log(INFO, self.connection_block_reason or self.disconnect_error)
+            return False
         if self.connected:
             return False
         if self.selected_port is None:
@@ -132,15 +137,23 @@ class CommBar:
         return True
 
     def disconnect(self):
-        """Close the port and return to the not-connected state."""
+        """Return success; on close failure retain the link for an explicit retry."""
         if self.link is None:
-            return
+            self.connected = False
+            self.disconnect_error = None
+            return True
         try:
             self.link.close()
-        finally:
-            self.link = None
-            self.connected = False
-            self.add_log(INFO, "Disconnected")
+        except Exception as error:
+            # External resource cleanup failed: do not claim the port is closed.
+            self.disconnect_error = f'Disconnect failed: {error}'
+            self.add_log(INFO, self.disconnect_error)
+            return False
+        self.link = None
+        self.connected = False
+        self.disconnect_error = None
+        self.add_log(INFO, "Disconnected")
+        return True
 
     def _log_tx(self, text):
         """RobotSerial on_tx hook; called on the sender's thread."""

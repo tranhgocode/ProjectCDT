@@ -250,5 +250,17 @@ snapshot tư thế/cấu hình đã đổi. `drawing_phase` biểu thị APPROAC
 `drawing_progress` là tỷ lệ chiều dài đã vẽ và `drawing_error` lưu lỗi động.
 `drain_drawing_samples()` trả các snapshot bất biến gồm góc khớp, TCP từ FK và
 chiều dài cung, lấy đủ điểm đầu/đỉnh/cuối một lần; mẫu chưa lấy vẫn còn sau
-Stop/hoàn tất. Pha tiếp cận không sinh vệt. Chức năng này chưa nối với nút OK
-hoặc renderer ở Task 3; không có đường gửi serial từ bộ thực thi nét.
+Stop/hoàn tất. Pha tiếp cận không sinh vệt. Bộ thực thi nét không gửi serial.
+
+Task 4 nối `main.SimulationSession` với bộ thu chuột và nút OK: kéo chỉ thu
+nét, OK chạy preflight theo batch rồi mới bắt đầu approach/drawing. Session
+giữ nét/preview/vệt và nhận mẫu FK từ controller mỗi frame; renderer đọc dữ
+liệu này ở Task 5. Toolbar/nét/vệt chưa được render trong Task 4.
+
+Phiên drawing bắt đầu trước mouse-down đầu được nhận khi controller rảnh.
+Session detach bridge để xóa pending target rồi gọi `CommBar.disconnect()`;
+lỗi đóng cổng thì không nhận nét, giữ resource để retry và cách ly bridge.
+Connect bị khóa tới khi Xóa kết thúc phiên, kể cả sau Stop/lỗi/hoàn tất;
+Xóa không tự nối lại. Mất focus/Stop hủy preflight hoặc giữ pose/vệt cuối.
+Nét dở bị Stop/mất focus phải vẽ lại. Không dùng route click-to-motion cũ
+cho map; các helper IK click thuần còn giữ cho kiểm tra động học legacy.

@@ -235,3 +235,20 @@ Gợi ý khi phát triển tiếp:
   phụ thuộc vào tên đó.
 - Khi thêm module mới, hãy cập nhật README này để người đọc biết file mới làm
   nhiệm vụ gì.
+
+## 13. Bộ thực thi nét vẽ trên PC (chỉ mô phỏng)
+
+Các module sau thuộc `pc_control/`, không tham gia firmware:
+
+| File | Nhiệm vụ và ranh giới |
+|---|---|
+| `robot/drawing_motion.py` | Lấy điểm theo chiều dài cung từ DrawingPlan, giải IK bằng nghiệm trước và kiểm tra FK, mặt phẳng, giới hạn pose/nhánh. Không giữ hoặc ghi tư thế robot. |
+| `simulation_controller.py` | Sở hữu duy nhất tư thế; nhận plan đã duyệt, tiếp cận bằng route rồi bám nét với nhịp nội bộ mặc định 1/240 giây. Giới hạn tốc độ TCP/khớp và giữ pose an toàn cuối khi dừng/lỗi. |
+
+`start_drawing(plan)` từ chối khi controller bận, plan không hợp lệ hoặc
+snapshot tư thế/cấu hình đã đổi. `drawing_phase` biểu thị APPROACHING/DRAWING,
+`drawing_progress` là tỷ lệ chiều dài đã vẽ và `drawing_error` lưu lỗi động.
+`drain_drawing_samples()` trả các snapshot bất biến gồm góc khớp, TCP từ FK và
+chiều dài cung, lấy đủ điểm đầu/đỉnh/cuối một lần; mẫu chưa lấy vẫn còn sau
+Stop/hoàn tất. Pha tiếp cận không sinh vệt. Chức năng này chưa nối với nút OK
+hoặc renderer ở Task 3; không có đường gửi serial từ bộ thực thi nét.

@@ -1,17 +1,26 @@
 """Own and advance one validated simulation motion source at a time."""
 
 from dataclasses import dataclass
+from bisect import bisect_right
 import math
 
 import numpy as np
 
 from control_state import SIMULATION_CONFIG, validate_simulation_pose
+from drawing_state import DrawingPhase
+from robot.drawing_motion import DrawingMotionSample, evaluate_drawing_pose
+from robot.drawing_path import DrawingPlan
 from robot.motion_controller import (
     interpolate_joint_pose,
     shortest_motor1_delta,
     validate_motion_path,
 )
 from robot.motion_route import MotionLeg, MotionRoute, plan_automatic_route
+
+
+MAX_DRAWING_JOINT_SPEED = 90.0
+MAX_ARC_REFINEMENTS = 40
+TIME_EPSILON = 1e-15
 
 
 @dataclass(frozen=True)
@@ -45,6 +54,12 @@ class SimulationController:
         self._segments = ()
         self._segment_index = 0
         self._segment_fraction = 0.0
+        self._drawing_plan = None
+        self._drawing_phase = None
+        self._drawing_arc = 0.0
+        self._drawing_accumulator = 0.0
+        self._drawing_samples = []
+        self._drawing_error = None
 
     @property
     def q_current(self):
@@ -57,6 +72,57 @@ class SimulationController:
     @property
     def is_moving(self):
         return self.source is not None
+
+    @property
+    def drawing_phase(self):
+        return self._drawing_phase
+
+    @property
+    def drawing_progress(self):
+        return (self._drawing_arc / self._drawing_plan.total_length
+                if self._drawing_plan is not None else 0.0)
+
+    @property
+    def drawing_error(self):
+        """Last runtime failure, retained until a new drawing starts."""
+        return self._drawing_error
+
+    def drain_drawing_samples(self):
+        """Consume every accepted drawing step, including after Stop/completion."""
+        samples = tuple(self._drawing_samples)
+        self._drawing_samples.clear()
+        return samples
+
+    def start_drawing(self, plan):
+        if self.is_moving:
+            return CommandResult(False, 'Stop the current motion before drawing.')
+        if (not isinstance(plan, DrawingPlan) or not plan.valid
+                or len(plan.points) < 2 or plan.total_length <= 0
+                or len(plan.arc_lengths) != len(plan.points)
+                or len(plan.joint_angles) != len(plan.points)
+                or plan.approach_route is None or not plan.approach_route.valid
+                or not plan.approach_route.legs):
+            return CommandResult(False, 'A valid completed drawing plan is required.')
+        if plan.simulation_config != self.config:
+            return CommandResult(False, 'Simulation config changed; replan drawing.')
+        start = validate_simulation_pose(plan.start_angles, self.config)
+        if not start.valid or self._max_joint_delta(start.angles_radians, self._q_current) > 1e-10:
+            return CommandResult(False, 'Start pose changed; replan drawing.')
+        self._start_route(plan.approach_route, 'drawing')
+        self._q_target = np.asarray(plan.joint_angles[-1], dtype=float).copy()
+        self._drawing_plan = plan
+        self._drawing_phase = DrawingPhase.APPROACHING
+        self._drawing_arc = 0.0
+        self._drawing_accumulator = 0.0
+        self._drawing_samples.clear()
+        self._drawing_error = None
+        return CommandResult(True)
+
+    @staticmethod
+    def _max_joint_delta(start, end):
+        delta = np.asarray(end) - start
+        delta[0] = shortest_motor1_delta(start[0], end[0])
+        return float(np.max(np.abs(delta)))
 
     def set_speed_degrees_per_second(self, speed):
         try:
@@ -171,12 +237,24 @@ class SimulationController:
         if not math.isfinite(speed) or not 0.0 < speed <= self.config.max_speed_degrees_per_second:
             raise ValueError("speed must be positive, finite, and within the configured maximum")
 
+        if self.source == 'drawing':
+            self._update_drawing(dt)
+            return self.q_current
+
+        self._advance_route(dt, math.radians(speed))
+        if self._segment_index >= len(self._segments) and self.source is not None:
+            self._q_current = self._q_target.copy()
+            self.stop()
+        return self._q_current.copy()
+
+    def _advance_route(self, dt, speed_radians_per_second, *, check_pose=False):
+        """Advance prevalidated joint legs; drawing approach also checks each pose."""
         remaining_time = dt
-        speed_radians_per_second = math.radians(speed)
         while self._segment_index < len(self._segments):
             segment = self._segments[self._segment_index]
             if segment.max_delta_radians <= 1e-15:
-                self._q_current = segment.end.copy()
+                if not self._accept_route_pose(segment.end, check_pose):
+                    return
                 self._advance_segment()
                 continue
             if remaining_time <= 0.0:
@@ -189,27 +267,103 @@ class SimulationController:
             )
             if remaining_time >= time_to_end:
                 remaining_time -= time_to_end
-                self._q_current = segment.end.copy()
+                if not self._accept_route_pose(segment.end, check_pose):
+                    return
                 self._advance_segment()
                 continue
 
-            self._segment_fraction += (
+            fraction = self._segment_fraction + (
                 remaining_time * speed_radians_per_second / segment.max_delta_radians
             )
-            self._q_current = interpolate_joint_pose(
-                segment.start, segment.end, self._segment_fraction
-            )
+            candidate = interpolate_joint_pose(segment.start, segment.end, fraction)
+            if not self._accept_route_pose(candidate, check_pose):
+                return
+            self._segment_fraction = fraction
             remaining_time = 0.0
 
-        if self._segment_index >= len(self._segments) and self.source is not None:
-            self._q_current = self._q_target.copy()
-            self._q_target = self._q_current.copy()
-            self.source = None
-            self.route = None
-            self._segments = ()
-            self._segment_index = 0
-            self._segment_fraction = 0.0
-        return self._q_current.copy()
+    def _accept_route_pose(self, angles, check_pose):
+        if check_pose:
+            pose = validate_simulation_pose(angles, self.config)
+            if not pose.valid:
+                self._fail_drawing(f'Approach pose invalid: {pose.error}')
+                return False
+        self._q_current = np.array(angles, dtype=float, copy=True)
+        return True
+
+    def _update_drawing(self, dt):
+        tick = self._drawing_plan.drawing_config.tick_seconds
+        self._drawing_accumulator += dt
+        while self.source == 'drawing' and self._drawing_accumulator + TIME_EPSILON >= tick:
+            self._drawing_accumulator = max(0., self._drawing_accumulator - tick)
+            speed = math.radians(min(self.speed_degrees_per_second, MAX_DRAWING_JOINT_SPEED))
+            if self._drawing_phase == DrawingPhase.APPROACHING:
+                self._advance_route(tick, speed, check_pose=True)
+                if self.source == 'drawing' and self._segment_index >= len(self._segments):
+                    self._begin_stroke()
+            else:
+                self._advance_drawing_tick(tick, speed)
+
+    def _begin_stroke(self):
+        result = evaluate_drawing_pose(self._drawing_plan, 0., self._q_current)
+        if not result.valid:
+            self._fail_drawing(result.error)
+            return
+        # Verify the route actually ended at the first planned pose; do not teleport.
+        if self._max_joint_delta(self._q_current, result.angles_radians) > 1e-10:
+            self._fail_drawing('Approach did not end at the first drawing pose.')
+            return
+        self.route = None
+        self._segments = ()
+        self._drawing_phase = DrawingPhase.DRAWING
+        self._record_drawing_pose(result, 0.)
+
+    def _advance_drawing_tick(self, seconds, angular_speed):
+        plan = self._drawing_plan
+        remaining_time = seconds
+        while self.source == 'drawing' and remaining_time > TIME_EPSILON:
+            # Stop at every preflight boundary, including exact original corners.
+            next_index = bisect_right(plan.arc_lengths, self._drawing_arc)
+            boundary = plan.arc_lengths[next_index]
+            desired = min(boundary, self._drawing_arc
+                          + plan.drawing_config.max_tcp_speed * remaining_time)
+            arc = desired
+            for _ in range(MAX_ARC_REFINEMENTS):
+                result = evaluate_drawing_pose(plan, arc, self._q_current)
+                if not result.valid:
+                    self._fail_drawing(result.error)
+                    return
+                delta = self._max_joint_delta(self._q_current, result.angles_radians)
+                if delta <= angular_speed * remaining_time + 1e-14:
+                    break
+                arc = (self._drawing_arc + arc) / 2
+            else:
+                self._fail_drawing('Cannot advance drawing within angular speed limit.')
+                return
+            if arc <= self._drawing_arc:
+                self._fail_drawing('Drawing step is below numeric precision.')
+                return
+            distance = arc - self._drawing_arc
+            self._record_drawing_pose(result, arc)
+            if arc == plan.total_length:
+                self.stop()
+                return
+            # Only carry time through a boundary. Reduced steps never catch up.
+            if arc == boundary:
+                consumed = max(distance / plan.drawing_config.max_tcp_speed,
+                               delta / angular_speed)
+                remaining_time = max(0., remaining_time - consumed)
+            else:
+                return
+
+    def _record_drawing_pose(self, result, arc):
+        self._q_current = np.array(result.angles_radians, dtype=float)
+        self._drawing_arc = arc
+        self._drawing_samples.append(DrawingMotionSample(
+            result.angles_radians, result.tcp, arc))
+
+    def _fail_drawing(self, error):
+        self._drawing_error = error
+        self.stop()
 
     def _advance_segment(self):
         self._segment_index += 1
@@ -222,6 +376,8 @@ class SimulationController:
         self._segments = ()
         self._segment_index = 0
         self._segment_fraction = 0.0
+        self._drawing_phase = None
+        self._drawing_accumulator = 0.0
         return self._q_current.copy()
 
     def on_focus_lost(self):

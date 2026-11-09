@@ -60,6 +60,12 @@ class DrawingCanvas:
     def capturing(self):
         return self._capturing
 
+    def cancel_capture(self, state, message):
+        """Session Stop invalidates a partial stroke and releases mouse ownership."""
+        if self._capturing:
+            return self._abort(state, message)
+        return None
+
     def handle_event(self, event, layout, state: DrawingState):
         geometry = drawing_geometry(getattr(layout, 'map', layout))
         if self._capturing and state.phase != DrawingPhase.SKETCHING:

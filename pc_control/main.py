@@ -6,6 +6,7 @@ from OpenGL.GL import *
 
 from core.camera import Camera
 from core.scene import Scene
+from drawing_state import DrawingConfig, DrawingPhase, DrawingState
 from graphics.drawing_utils import draw_grid, draw_target_point
 from graphics.renderer import Renderer
 from graphics.ui_renderer import UIRenderer
@@ -17,9 +18,11 @@ from robot.kinematics import (
     _wrap_to_pi,
 )
 from robot.robot_builder import apply_joint_rotations, build_robot_4dof
+from robot.drawing_path import DrawingPlan, DrawingPlanner
 from simulation_controller import SimulationController
-from ui.comm_bar import CommBar
+from ui.comm_bar import INFO, CommBar
 from ui.control_panel import ControlPanel
+from ui.drawing_canvas import DrawingCanvas, drawing_geometry
 from ui.motion_link import MotionLink
 from ui.layout import (
     calculate_layout,
@@ -35,7 +38,10 @@ SIM_HOME_MOTOR_ANGLES_DEG = np.array([0.0, 0.86, -14.76], dtype=float)
 MOTOR4_HOME_DEG = 0.0
 MOTOR_TO_SIM_SIGNS = np.array([-1.0, 1.0, 1.0], dtype=float)
 
-IDLE_STATUS_TEXT = "Click inside the map to choose a ground target."
+IDLE_STATUS_TEXT = "Drag one stroke in the drawing area, then OK. Simulation only."
+DRAWING_CONNECT_BLOCK = 'Drawing is simulation only. Clear the stroke before Connect.'
+DRAWING_BUSY_PHASES = (DrawingPhase.SKETCHING, DrawingPhase.CHECKING,
+                       DrawingPhase.APPROACHING, DrawingPhase.DRAWING)
 
 
 def normalize_motor1_angle(angle):
@@ -84,7 +90,11 @@ class SimulationSession:
         self.control_panel = ControlPanel(controls_rect)
         self.comm_bar = CommBar(comm_rect) if comm_rect is not None else None
         self.motion_link = MotionLink()
-        # A map click only moves the ground target marker.
+        self.drawing_state = DrawingState()
+        self.drawing_canvas = DrawingCanvas(SAFE_TARGET_RADIUS, DrawingConfig())
+        self.drawing_planner = None
+        self.drawing_plan = None
+        self.drawing_session_active = False
         self.target_position = None
         self.status_text = IDLE_STATUS_TEXT
 
@@ -96,6 +106,10 @@ class SimulationSession:
         return tuple(float(value) for value in np.degrees(self.controller.q_target))
 
     def sync_layout(self, layout):
+        # Geometry can change even when no mouse event arrives that frame.
+        action = self.drawing_canvas.handle_event(
+            pygame.event.Event(pygame.NOEVENT), layout, self.drawing_state)
+        self._dispatch_drawing_action(action)
         panel = self.control_panel.geometry.panel
         if (panel.width, panel.height) != (
             layout.controls.width,
@@ -113,32 +127,172 @@ class SimulationSession:
                 layout.comm.height,
             ):
                 self.comm_bar.resize(layout.comm)
+        self._sync_drawing_connection_lock()
+
+    @property
+    def _serial_isolated(self):
+        return self.drawing_session_active or bool(
+            self.comm_bar is not None and self.comm_bar.disconnect_error)
+
+    def _sync_drawing_connection_lock(self):
+        if self.comm_bar is not None:
+            self.comm_bar.connection_block_reason = (
+                DRAWING_CONNECT_BLOCK if self.drawing_session_active else None)
 
     def handle_event(self, event, layout):
         """Route one event; return False when the application should quit."""
         if event.type == pygame.QUIT:
+            self._stop_motion()
             return False
-        if self.comm_bar is not None:
-            # Idempotent: rebinding the same link keeps throttle state, and
-            # it must precede dispatch so submits see the current link.
-            self.motion_link.attach(self.comm_bar.link)
+        self._sync_drawing_connection_lock()
+        # Dropdown/bar consumes its own overlay before a canvas down is admitted.
         if self.comm_bar is not None and self.comm_bar.handle_event(event):
+            # Connect/Disconnect can replace the resource during dispatch.
+            # Drop pending data before a later frame can flush a closed link.
+            if self._serial_isolated:
+                self.motion_link.detach()
+            else:
+                self.motion_link.attach(self.comm_bar.link)
             return True
+        if (event.type == pygame.MOUSEBUTTONDOWN and event.button == 1
+                and self.drawing_state.can_edit
+                and drawing_geometry(layout.map).canvas.contains(event.pos)):
+            if not self._admit_drawing():
+                return True
+        # Admission must detach/drop pending BEFORE this ordinary attach point.
+        if not self._serial_isolated and self.comm_bar is not None:
+            self.motion_link.attach(self.comm_bar.link)
+        action = self.drawing_canvas.handle_event(event, layout, self.drawing_state)
+        self._dispatch_drawing_action(action)
         if event.type == pygame.WINDOWFOCUSLOST:
-            self.controller.on_focus_lost()
+            self._stop_motion()
+        source = ('drawing' if self.drawing_state.phase in DRAWING_BUSY_PHASES
+                  else self.controller.source)
         panel_result = self.control_panel.handle_event(
-            event, self.desired_angles_degrees(), self.controller.source
-        )
+            event, self.desired_angles_degrees(), source)
         self._dispatch_panel_result(panel_result)
-        if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
-            self._handle_map_click(event.pos, layout)
         return True
+
+    def _admit_drawing(self):
+        if self.controller.is_moving:
+            self.status_text = 'Stop the current motion before drawing.'
+            return False
+        if self.drawing_session_active:
+            self.control_panel.cancel_interaction()
+            return True
+        self.motion_link.detach()
+        if self.comm_bar is not None:
+            if not self.comm_bar.disconnect():
+                self.status_text = self.comm_bar.disconnect_error
+                return False
+            self.comm_bar.dropdown_open = False
+            self.comm_bar.add_log(INFO, 'Drawing is simulation only; COM disconnected. '
+                                  'Previously sent hardware motion is not cancelled.')
+        self.drawing_session_active = True
+        self._sync_drawing_connection_lock()
+        self.control_panel.cancel_interaction()
+        return True
+
+    def _dispatch_drawing_action(self, action):
+        if action is None:
+            return
+        state = self.drawing_state
+        if action.kind == 'clear':
+            self.drawing_planner = None
+            self.drawing_plan = None
+            self.drawing_session_active = False
+            self._sync_drawing_connection_lock()
+            self.status_text = IDLE_STATUS_TEXT
+        elif action.kind == 'error':
+            self.status_text = state.error
+        elif action.kind == 'stroke_changed':
+            self.drawing_plan = None
+            self.status_text = ('Stroke ready; press OK. Simulation only; COM disconnected.'
+                                if state.phase == DrawingPhase.READY else
+                                'Recording stroke. Simulation only; robot stays still.')
+        elif action.kind == 'submit':
+            if not self.drawing_session_active or self.controller.is_moving:
+                self.status_text = 'Stop the current motion before OK.'
+                return
+            state.phase = DrawingPhase.CHECKING
+            state.error = None
+            state.preview = ()
+            self.drawing_plan = None
+            self.drawing_planner = DrawingPlanner(
+                state.stroke, self.controller.q_current, self.drawing_canvas.config,
+                self.controller.config, safe_radius=SAFE_TARGET_RADIUS)
+            self.control_panel.cancel_interaction()
+            self.status_text = 'Checking the complete stroke. Simulation only.'
+
+    def _finish_drawing_preflight(self, plan):
+        self.drawing_planner = None
+        self.drawing_plan = plan
+        state = self.drawing_state
+        if plan.stroke_revision != state.stroke.revision:
+            self._drawing_failed('Stroke changed; redraw and check the new stroke.')
+            return
+        if not plan.valid:
+            self._drawing_failed(plan.error)
+            return
+        command = self.controller.start_drawing(plan)
+        if not command.accepted:
+            self._drawing_failed(command.error)
+            return
+        state.preview = plan.points
+        state.trace = ()
+        state.phase = self.controller.drawing_phase
+        self.status_text = 'Approaching the first drawing point. Simulation only.'
+
+    def _drawing_failed(self, error):
+        self.drawing_state.phase = DrawingPhase.ERROR
+        self.drawing_state.error = error
+        self.status_text = error
+
+    def _stop_motion(self):
+        state = self.drawing_state
+        if self.drawing_planner is not None:
+            self.drawing_planner.cancel()
+            self.drawing_planner = None
+        self.controller.stop()
+        self._collect_drawing_samples()
+        action = self.drawing_canvas.cancel_capture(state, 'Stroke interrupted; redraw.')
+        if action is not None:
+            self._dispatch_drawing_action(action)
+        else:
+            if self.drawing_session_active and state.phase in (
+                    DrawingPhase.CHECKING, DrawingPhase.APPROACHING, DrawingPhase.DRAWING):
+                state.phase = DrawingPhase.STOPPED
+            self.status_text = (state.error if state.phase == DrawingPhase.ERROR and state.error
+                                else 'Motion stopped; the current pose was kept.')
+
+    def _collect_drawing_samples(self):
+        samples = self.controller.drain_drawing_samples()
+        if samples:
+            self.drawing_state.trace += tuple(sample.tcp for sample in samples)
 
     def step(self, dt):
         """Advance the controller by dt seconds and report the current pose."""
         source_at_start = self.controller.source
+        if self.drawing_planner is not None:
+            plan_or_progress = self.drawing_planner.step()
+            if isinstance(plan_or_progress, DrawingPlan):
+                self._finish_drawing_preflight(plan_or_progress)
+            # A plan accepted this frame starts advancing on the next frame.
+            return self.controller.q_current
         q_current = self.controller.update(dt)
-        self.motion_link.flush()
+        self._collect_drawing_samples()
+        if not self._serial_isolated:
+            self.motion_link.flush()
+        if source_at_start == 'drawing':
+            if self.controller.drawing_error:
+                self._drawing_failed(self.controller.drawing_error)
+            elif self.controller.drawing_phase is not None:
+                self.drawing_state.phase = self.controller.drawing_phase
+                if self.drawing_state.phase == DrawingPhase.DRAWING:
+                    self.status_text = 'Drawing the stroke. Simulation only.'
+            else:
+                self.drawing_state.phase = DrawingPhase.COMPLETED
+                self.status_text = 'Drawing completed. Simulation only; COM disconnected.'
         if source_at_start is not None and self.controller.source is None:
             if source_at_start == "target" and self.target_position is not None:
                 self.status_text = (
@@ -157,14 +311,18 @@ class SimulationSession:
 
     def _submit_target_to_link(self):
         """Forward an accepted target as motor angles; Motor 4 stays reserved."""
+        if self._serial_isolated:
+            return
         self.motion_link.submit(
             sim_radians_to_motor_angles(self.controller.q_target)
         )
 
     def _dispatch_panel_action(self, action):
         if action.kind == "stop":
-            self.controller.stop()
-            self.status_text = "Motion stopped; the current pose was kept."
+            self._stop_motion()
+        elif (action.kind in ('home', 'manual_joint')
+              and self.drawing_state.phase in DRAWING_BUSY_PHASES):
+            self.status_text = 'Stop drawing before changing motion source.'
         elif action.kind == "home":
             command = self.controller.move_home(
                 motor_angles_to_sim_radians(SIM_HOME_MOTOR_ANGLES_DEG)
@@ -187,35 +345,6 @@ class SimulationSession:
             if not command.accepted:
                 self.status_text = command.error
         # "step" only changes panel-local state; nothing to route.
-
-    def _handle_map_click(self, position, layout):
-        if not layout.map.contains(position):
-            return
-        self._move_to_map_target(position, layout)
-
-    def _move_to_map_target(self, position, layout):
-        result, error, clamped = _target_from_click(
-            position, layout, self.controller.q_current
-        )
-        if error is not None:
-            self.status_text = error
-            return
-        if result is None:
-            return
-
-        target_position, destination = result
-        command = self.controller.move_ground_target(destination)
-        if not command.accepted:
-            self.status_text = command.error
-            return
-        self.target_position = target_position
-        self._submit_target_to_link()
-        clamp_note = " (clamped to the safe model radius)" if clamped else ""
-        self.status_text = (
-            f"Target accepted: X={target_position[0]:.2f}, "
-            f"Z={target_position[2]:.2f}{clamp_note}; Motor 1 then Motors 2-4 with speed limit."
-        )
-
 
 def _draw_target_marker(camera, target_position):
     glMatrixMode(GL_MODELVIEW)

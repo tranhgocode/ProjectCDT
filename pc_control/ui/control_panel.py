@@ -117,9 +117,13 @@ class ControlPanel:
             self.capture = ("speed", None)
             return self._speed_slider_action(point[0])
         if geometry.step_one_button.collidepoint(point):
+            if not self._manual_allowed(source):
+                return self._error("Stop automatic motion before changing manual step.")
             self.step_degrees = self.config.manual_step_degrees[0]
             return PanelEventResult((PanelAction("step", value=self.step_degrees),))
         if geometry.step_five_button.collidepoint(point):
+            if not self._manual_allowed(source):
+                return self._error("Stop automatic motion before changing manual step.")
             self.step_degrees = self.config.manual_step_degrees[1]
             return PanelEventResult((PanelAction("step", value=self.step_degrees),))
         return PanelEventResult()

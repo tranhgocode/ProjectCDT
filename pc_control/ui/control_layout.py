@@ -57,6 +57,13 @@ def calculate_control_geometry(panel_rect):
     )
     x = panel.x + 12
     width = max(1, panel.width - 24)
+    # At 960x600 the panel is 270 px high: keep Stop above the status/COM bar.
+    compact = panel.height < 330
+    row_height = 30 if compact else 40
+    label_height = 14 if compact else 17
+    input_offset = 15 if compact else 19
+    input_height = 15 if compact else 19
+    section_gap = 3 if compact else 5
     cursor = panel.y + 8
     header = pygame.Rect(x, cursor, width, 20)
     cursor = header.bottom + 4
@@ -70,27 +77,28 @@ def calculate_control_geometry(panel_rect):
     minus_buttons = []
     plus_buttons = []
     for _index in range(4):
-        row = pygame.Rect(x, cursor, width, 40)
-        label = pygame.Rect(row.x, row.y, 82, 17)
+        row = pygame.Rect(x, cursor, width, row_height)
+        label = pygame.Rect(row.x, row.y, 82, label_height)
         desired_width = 66
-        desired = pygame.Rect(row.right - desired_width, row.y, desired_width, 17)
+        desired = pygame.Rect(row.right - desired_width, row.y, desired_width, label_height)
         current = pygame.Rect(
-            desired.left - desired_width - 4, row.y, desired_width, 17
+            desired.left - desired_width - 4, row.y, desired_width, label_height
         )
 
         button_width = 22
         numeric_width = 54
         gap = 4
-        controls_y = row.y + 19
-        plus = pygame.Rect(row.right - button_width, controls_y, button_width, 19)
+        controls_y = row.y + input_offset
+        plus = pygame.Rect(row.right - button_width, controls_y, button_width, input_height)
         minus = pygame.Rect(
-            plus.left - gap - button_width, controls_y, button_width, 19
+            plus.left - gap - button_width, controls_y, button_width, input_height
         )
         numeric = pygame.Rect(
-            minus.left - gap - numeric_width, controls_y, numeric_width, 19
+            minus.left - gap - numeric_width, controls_y, numeric_width, input_height
         )
         slider = pygame.Rect(
-            row.x, controls_y + 3, numeric.left - gap - row.x, 13
+            row.x, controls_y + (2 if compact else 3), numeric.left - gap - row.x,
+            11 if compact else 13
         )
 
         rows.append(row)
@@ -103,28 +111,28 @@ def calculate_control_geometry(panel_rect):
         plus_buttons.append(plus)
         cursor = row.bottom
 
-    cursor += 5
-    speed_area = pygame.Rect(x, cursor, width, 32)
+    cursor += section_gap
+    speed_area = pygame.Rect(x, cursor, width, 26 if compact else 32)
     speed_label = pygame.Rect(x, cursor, min(60, width), 14)
     speed_value = pygame.Rect(speed_area.right - 54, cursor, 54, 14)
-    speed_slider = pygame.Rect(x, cursor + 17, max(1, width - 60), 12)
-    cursor = speed_area.bottom + 5
+    speed_slider = pygame.Rect(x, cursor + 17, max(1, width - 60), 9 if compact else 12)
+    cursor = speed_area.bottom + section_gap
 
     step_label = pygame.Rect(x, cursor, max(1, width - 106), 22)
     step_one = pygame.Rect(step_label.right + 4, cursor, 48, 22)
     step_five = pygame.Rect(step_one.right + 4, cursor, 48, 22)
-    cursor = step_one.bottom + 5
+    cursor = step_one.bottom + section_gap
 
-    tcp_row = pygame.Rect(x, cursor, width, 24)
-    cursor = tcp_row.bottom + 5
+    tcp_row = pygame.Rect(x, cursor, width, 18 if compact else 24)
+    cursor = tcp_row.bottom + section_gap
     action_gap = 6
     action_width = max(1, (width - action_gap) // 2)
-    stop_button = pygame.Rect(x, cursor, action_width, 32)
+    stop_button = pygame.Rect(x, cursor, action_width, 28 if compact else 32)
     home_button = pygame.Rect(
         stop_button.right + action_gap,
         cursor,
         width - action_width - action_gap,
-        32,
+        stop_button.height,
     )
 
     return ControlPanelGeometry(

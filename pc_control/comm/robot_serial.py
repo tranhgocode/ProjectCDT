@@ -87,13 +87,28 @@ class RobotSerial:
         """
         with self._lock:
             seq = self._seq
+            line = encode_move(seq, angles_rad)
             self._seq = (self._seq + 1) & 0xFF
             event = threading.Event()
             self._pending[seq] = event
+            self._results.pop(seq, None)
 
-        line = encode_move(seq, angles_rad)
-        self._send_raw(line)
+        try:
+            self._send_raw(line)
+        except OSError:
+            with self._lock:
+                self._pending.pop(seq, None)
+                self._results.pop(seq, None)
+            raise
         return seq
+
+    def take_result(self, seq: int) -> dict | None:
+        """Consume a completed $D or $E without blocking the UI."""
+        with self._lock:
+            result = self._results.pop(seq, None)
+            if result is not None:
+                self._pending.pop(seq, None)
+            return result
 
     def wait_done(self, seq: int, timeout: float = 30.0) -> bool:
         """
@@ -110,9 +125,8 @@ class RobotSerial:
             print(f"[RobotSerial] Timeout waiting for seq={seq}")
             return False
 
-        result = self._results.pop(seq, {})
-        self._pending.pop(seq, None)
-        return result.get("type") == "DONE"
+        result = self.take_result(seq)
+        return result is not None and result.get("type") == "DONE"
 
     def send_and_wait(self, angles_rad, timeout: float = 30.0) -> bool:
         """Kết hợp send_angles() + wait_done(). API tiện lợi nhất."""
@@ -124,11 +138,14 @@ class RobotSerial:
     # ------------------------------------------------------------------
 
     def _send_raw(self, text: str) -> None:
-        if self._ser and self._ser.is_open:
-            self._ser.write(text.encode("ascii"))
-            self._ser.flush()
-            if self._on_tx is not None:
-                self._on_tx(text)
+        if not self.is_open():
+            raise serial.SerialException("Serial port is closed")
+        data = text.encode("ascii")
+        if self._ser.write(data) != len(data):
+            raise serial.SerialException("Incomplete serial write")
+        self._ser.flush()
+        if self._on_tx is not None:
+            self._on_tx(text)
 
     def _reader_loop(self) -> None:
         """Background thread: đọc từng dòng và phân phối event cho wait_done()."""
@@ -165,10 +182,10 @@ class RobotSerial:
 
                 if rtype in ("DONE", "ERR") and seq is not None:
                     with self._lock:
-                        self._results[seq] = resp
                         event = self._pending.get(seq)
-                    if event:
-                        event.set()
+                        if event is not None and seq not in self._results:
+                            self._results[seq] = resp
+                            event.set()
 
     # ------------------------------------------------------------------
     # Context manager

@@ -1,6 +1,14 @@
 import math
 
 
+def move_angles_centideg(angles_rad):
+    """Return the three angles exactly as they will appear in a $M frame."""
+    return tuple(
+        max(-18000, min(18000, round(math.degrees(float(angles_rad[i])) * 100)))
+        for i in range(3)
+    )
+
+
 def encode_move(seq: int, angles_rad) -> str:
     """
     Encode joint angles thành lệnh $M cho STM32.
@@ -15,16 +23,7 @@ def encode_move(seq: int, angles_rad) -> str:
     Góc được làm tròn sang centidegree (×100), clamp [-18000, 18000].
     seq tự động wrap 0–255.
     """
-    motor1_angle = float(angles_rad[0])
-    motor2_angle = float(angles_rad[1])
-    motor3_angle = float(angles_rad[2])
-
-    def _to_centideg(rad: float) -> int:
-        return max(-18000, min(18000, round(math.degrees(rad) * 100)))
-
-    a1 = _to_centideg(motor1_angle)
-    a2 = _to_centideg(motor2_angle)
-    a3 = _to_centideg(motor3_angle)
+    a1, a2, a3 = move_angles_centideg(angles_rad)
     s = int(seq) & 0xFF
     return f"$M,{s},{a1},{a2},{a3}\n"
 

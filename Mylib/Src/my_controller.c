@@ -22,89 +22,90 @@ TMC2209_HandleTypeDef motor2; /**< Driver TMC2209 thứ hai. */
 TMC2209_HandleTypeDef motor3; /**< Driver TMC2209 thứ ba. */
 
 /** @brief Kênh AS5600 thứ nhất, dùng làm phản hồi yaw hiện có. */
-#define MY_CONTROLLER_SENSOR1_CHANNEL           TCA9548A_CH0
+#define MY_CONTROLLER_SENSOR1_CHANNEL TCA9548A_CH0
 
 /** @brief Kênh AS5600 thứ hai trên cặp SD1/SC1 của TCA9548A. */
-#define MY_CONTROLLER_SENSOR2_CHANNEL           TCA9548A_CH1
+#define MY_CONTROLLER_SENSOR2_CHANNEL TCA9548A_CH1
 
 /** @brief Kênh AS5600 thứ ba trên cặp SD2/SC2 của TCA9548A. */
-#define MY_CONTROLLER_SENSOR3_CHANNEL           TCA9548A_CH2
+#define MY_CONTROLLER_SENSOR3_CHANNEL TCA9548A_CH2
 
 /** @brief Timeout giao dịch I2C, tính bằng mili giây. */
-#define MY_CONTROLLER_I2C_TIMEOUT_MS            20U
+#define MY_CONTROLLER_I2C_TIMEOUT_MS 20U
 
 /** @brief Số vị trí raw AS5600 trong một vòng cơ khí. */
-#define MY_CONTROLLER_AS5600_RAW_STEPS          4096U
+#define MY_CONTROLLER_AS5600_RAW_STEPS 4096U
 
 /** @brief Nửa vòng quay, dùng để chọn sai lệch góc ngắn nhất. */
-#define MY_CONTROLLER_HALF_TURN_CDEG            18000L
+#define MY_CONTROLLER_HALF_TURN_CDEG 18000L
 
 /** @brief Tan so STEP mac dinh cho motor yaw, tuong duong 60 RPM voi 200 step/vong va 16 microstep. */
-#define MY_CONTROLLER_MOTOR_SPEED_HZ            MY_APP_MOTOR_YAW_SPEED_HZ
+#define MY_CONTROLLER_MOTOR_SPEED_HZ MY_APP_MOTOR_YAW_SPEED_HZ
 
 /** @brief Tan so STEP mac dinh cho lenh chay dong thoi ba motor. */
-#define MY_CONTROLLER_THREE_MOTOR_SPEED_HZ      MY_APP_THREE_MOTOR_SPEED_HZ
+#define MY_CONTROLLER_THREE_MOTOR_SPEED_HZ MY_APP_THREE_MOTOR_SPEED_HZ
 
 /** @brief Chiều thuận motor1 khi góc mục tiêu lớn hơn góc hiện tại. */
-#define MY_CONTROLLER_MOTOR1_FORWARD_DIR         ((TMC2209_DirectionTypeDef)MY_APP_MOTOR1_FORWARD_DIR)
+#define MY_CONTROLLER_MOTOR1_FORWARD_DIR ((TMC2209_DirectionTypeDef)MY_APP_MOTOR1_FORWARD_DIR)
 
 /** @brief Tử số scale bước motor1 theo tỉ số truyền cơ khí. */
-#define MY_CONTROLLER_MOTOR1_STEP_SCALE_NUM      MY_APP_MOTOR1_STEP_SCALE_NUM
+#define MY_CONTROLLER_MOTOR1_STEP_SCALE_NUM MY_APP_MOTOR1_STEP_SCALE_NUM
 
 /** @brief Mẫu số scale bước motor1 theo tỉ số truyền cơ khí. */
-#define MY_CONTROLLER_MOTOR1_STEP_SCALE_DEN      MY_APP_MOTOR1_STEP_SCALE_DEN
+#define MY_CONTROLLER_MOTOR1_STEP_SCALE_DEN MY_APP_MOTOR1_STEP_SCALE_DEN
 
 /** @brief Chiều thuận motor2 khi góc mục tiêu lớn hơn góc hiện tại. */
-#define MY_CONTROLLER_MOTOR2_FORWARD_DIR         ((TMC2209_DirectionTypeDef)MY_APP_MOTOR2_FORWARD_DIR)
+#define MY_CONTROLLER_MOTOR2_FORWARD_DIR ((TMC2209_DirectionTypeDef)MY_APP_MOTOR2_FORWARD_DIR)
 
 /** @brief Tử số scale bước motor2 theo tỉ số truyền cơ khí. */
-#define MY_CONTROLLER_MOTOR2_STEP_SCALE_NUM      MY_APP_MOTOR2_STEP_SCALE_NUM
+#define MY_CONTROLLER_MOTOR2_STEP_SCALE_NUM MY_APP_MOTOR2_STEP_SCALE_NUM
 
 /** @brief Mẫu số scale bước motor2 theo tỉ số truyền cơ khí. */
-#define MY_CONTROLLER_MOTOR2_STEP_SCALE_DEN      MY_APP_MOTOR2_STEP_SCALE_DEN
+#define MY_CONTROLLER_MOTOR2_STEP_SCALE_DEN MY_APP_MOTOR2_STEP_SCALE_DEN
 
 /** @brief Chiều thuận motor3 khi góc mục tiêu lớn hơn góc hiện tại. */
-#define MY_CONTROLLER_MOTOR3_FORWARD_DIR         ((TMC2209_DirectionTypeDef)MY_APP_MOTOR3_FORWARD_DIR)
+#define MY_CONTROLLER_MOTOR3_FORWARD_DIR ((TMC2209_DirectionTypeDef)MY_APP_MOTOR3_FORWARD_DIR)
 
 /** @brief Tử số scale bước motor3 theo tỉ số truyền cơ khí. */
-#define MY_CONTROLLER_MOTOR3_STEP_SCALE_NUM      MY_APP_MOTOR3_STEP_SCALE_NUM
+#define MY_CONTROLLER_MOTOR3_STEP_SCALE_NUM MY_APP_MOTOR3_STEP_SCALE_NUM
 
 /** @brief Mẫu số scale bước motor3 theo tỉ số truyền cơ khí. */
-#define MY_CONTROLLER_MOTOR3_STEP_SCALE_DEN      MY_APP_MOTOR3_STEP_SCALE_DEN
+#define MY_CONTROLLER_MOTOR3_STEP_SCALE_DEN MY_APP_MOTOR3_STEP_SCALE_DEN
 
 /** @brief Nhiễu quá trình giúp bộ lọc bám theo góc thật. */
-#define MY_CONTROLLER_KALMAN_PROCESS_NOISE      MY_APP_KALMAN_PROCESS_NOISE
+#define MY_CONTROLLER_KALMAN_PROCESS_NOISE MY_APP_KALMAN_PROCESS_NOISE
 
 /** @brief Nhiễu đo giúp giảm rung góc đọc từ AS5600. */
-#define MY_CONTROLLER_KALMAN_MEASUREMENT_NOISE  MY_APP_KALMAN_MEASUREMENT_NOISE
+#define MY_CONTROLLER_KALMAN_MEASUREMENT_NOISE MY_APP_KALMAN_MEASUREMENT_NOISE
 
 /** @brief Hiệp phương sai ban đầu của bộ lọc Kalman. */
 #define MY_CONTROLLER_KALMAN_INITIAL_COVARIANCE MY_APP_KALMAN_INITIAL_COVARIANCE
 
 /** @brief Ngưỡng bám nhanh khi góc thật đổi lớn. */
-#define MY_CONTROLLER_KALMAN_FAST_TRACK_CDEG    MY_APP_KALMAN_FAST_TRACK_CDEG
+#define MY_CONTROLLER_KALMAN_FAST_TRACK_CDEG MY_APP_KALMAN_FAST_TRACK_CDEG
 
 /** @brief Đặt khác 0 để bật lọc Kalman. */
-#define MY_CONTROLLER_USE_KALMAN_FILTER         MY_APP_SENSOR_FILTER_MODE
+#define MY_CONTROLLER_USE_KALMAN_FILTER MY_APP_SENSOR_FILTER_MODE
 
 /** @brief Vận tốc tối đa profile hình thang ba motor (deg/s). */
-#define MY_CONTROLLER_TRAP_V_MAX_DPS            MY_APP_TRAP_V_MAX_DPS
+#define MY_CONTROLLER_TRAP_V_MAX_DPS MY_APP_TRAP_V_MAX_DPS
 
 /** @brief Gia tốc profile hình thang ba motor (deg/s²). */
-#define MY_CONTROLLER_TRAP_ACC_DPS2             MY_APP_TRAP_ACC_DPS2
+#define MY_CONTROLLER_TRAP_ACC_DPS2 MY_APP_TRAP_ACC_DPS2
 
 /** @brief Bước thời gian profile hình thang (s). */
-#define MY_CONTROLLER_TRAP_DT_S                 (MY_CONTROLLER_TRAP_TICK_MS / 1000.0f)
+#define MY_CONTROLLER_TRAP_DT_S (MY_CONTROLLER_TRAP_TICK_MS / 1000.0f)
 
 /**
  * @brief  Trạng thái bộ lọc Kalman 1 chiều cho góc tuyệt đối AS5600.
  */
-typedef struct {
-    float estimate_cdeg;       /**< Góc ước lượng hiện tại, centi-độ. */
-    float error_covariance;    /**< Độ không chắc chắn của giá trị ước lượng. */
-    float process_noise;       /**< Nhiễu mô hình giữa hai lần lấy mẫu. */
-    float measurement_noise;   /**< Nhiễu đo của mẫu AS5600 đọc từ I2C. */
-    bool is_initialized;       /**< Cờ cho biết bộ lọc đã nhận mẫu đầu tiên. */
+typedef struct
+{
+    float estimate_cdeg;     /**< Góc ước lượng hiện tại, centi-độ. */
+    float error_covariance;  /**< Độ không chắc chắn của giá trị ước lượng. */
+    float process_noise;     /**< Nhiễu mô hình giữa hai lần lấy mẫu. */
+    float measurement_noise; /**< Nhiễu đo của mẫu AS5600 đọc từ I2C. */
+    bool is_initialized;     /**< Cờ cho biết bộ lọc đã nhận mẫu đầu tiên. */
 } my_controller_kalman_filter_t;
 
 /** @brief Mux TCA9548A truy cập AS5600 yaw. */
@@ -143,11 +144,11 @@ static my_controller_kalman_filter_t s_sensor_filter;
 
 /* --- Trạng thái profile vận tốc hình thang ba motor ---------------------- */
 
-static Traj_Handle_t s_traj1;          /**< Quỹ đạo hình thang motor1. */
-static Traj_Handle_t s_traj2;          /**< Quỹ đạo hình thang motor2. */
-static Traj_Handle_t s_traj3;          /**< Quỹ đạo hình thang motor3. */
-static bool          s_trap_active;    /**< true khi đang chạy profile hình thang. */
-static uint32_t      s_trap_last_tick_ms; /**< Thời điểm tick gần nhất, ms. */
+static Traj_Handle_t s_traj1;        /**< Quỹ đạo hình thang motor1. */
+static Traj_Handle_t s_traj2;        /**< Quỹ đạo hình thang motor2. */
+static Traj_Handle_t s_traj3;        /**< Quỹ đạo hình thang motor3. */
+static bool s_trap_active;           /**< true khi đang chạy profile hình thang. */
+static uint32_t s_trap_last_tick_ms; /**< Thời điểm tick gần nhất, ms. */
 
 static bool prv_IsTca9548aAddress(uint8_t device_address);
 static int8_t prv_I2cWrite(uint8_t device_address,
@@ -230,14 +231,17 @@ static int8_t prv_I2cWrite(uint8_t device_address,
      * TCA9548A không có register map như AS5600, nên adapter phải chọn đúng
      * API HAL để cùng một callback phục vụ được cả mux và cảm biến phía sau.
      */
-    if (prv_IsTca9548aAddress(device_address) == true) {
+    if (prv_IsTca9548aAddress(device_address) == true)
+    {
         (void)reg;
         hal_status = HAL_I2C_Master_Transmit(&hi2c1,
                                              (uint16_t)(device_address << 1),
                                              buffer,
                                              length,
                                              MY_CONTROLLER_I2C_TIMEOUT_MS);
-    } else {
+    }
+    else
+    {
         hal_status = HAL_I2C_Mem_Write(&hi2c1,
                                        (uint16_t)(device_address << 1),
                                        reg,
@@ -269,14 +273,17 @@ static int8_t prv_I2cRead(uint8_t device_address,
      * Đọc control byte của TCA9548A là giao dịch master receive trực tiếp,
      * còn AS5600 cần đọc theo địa chỉ thanh ghi.
      */
-    if (prv_IsTca9548aAddress(device_address) == true) {
+    if (prv_IsTca9548aAddress(device_address) == true)
+    {
         (void)reg;
         hal_status = HAL_I2C_Master_Receive(&hi2c1,
                                             (uint16_t)(device_address << 1),
                                             buffer,
                                             length,
                                             MY_CONTROLLER_I2C_TIMEOUT_MS);
-    } else {
+    }
+    else
+    {
         hal_status = HAL_I2C_Mem_Read(&hi2c1,
                                       (uint16_t)(device_address << 1),
                                       reg,
@@ -304,7 +311,8 @@ static void prv_DelayMs(uint32_t delay_ms)
  */
 static void prv_KalmanReset(my_controller_kalman_filter_t *filter)
 {
-    if (filter == NULL) {
+    if (filter == NULL)
+    {
         return;
     }
 
@@ -322,11 +330,13 @@ static void prv_KalmanReset(my_controller_kalman_filter_t *filter)
  */
 static int32_t prv_NormalizeAbsoluteCdeg(int32_t angle_cdeg)
 {
-    while (angle_cdeg < 0) {
+    while (angle_cdeg < 0)
+    {
         angle_cdeg += MY_CONTROLLER_FULL_TURN_CDEG;
     }
 
-    while (angle_cdeg >= MY_CONTROLLER_FULL_TURN_CDEG) {
+    while (angle_cdeg >= MY_CONTROLLER_FULL_TURN_CDEG)
+    {
         angle_cdeg -= MY_CONTROLLER_FULL_TURN_CDEG;
     }
 
@@ -345,11 +355,13 @@ static float prv_CalculateShortestAngleErrorCdeg(float reference_cdeg,
 {
     float error_cdeg = (float)sample_cdeg - reference_cdeg;
 
-    while (error_cdeg > (float)MY_CONTROLLER_HALF_TURN_CDEG) {
+    while (error_cdeg > (float)MY_CONTROLLER_HALF_TURN_CDEG)
+    {
         error_cdeg -= (float)MY_CONTROLLER_FULL_TURN_CDEG;
     }
 
-    while (error_cdeg < (float)-MY_CONTROLLER_HALF_TURN_CDEG) {
+    while (error_cdeg < (float)-MY_CONTROLLER_HALF_TURN_CDEG)
+    {
         error_cdeg += (float)MY_CONTROLLER_FULL_TURN_CDEG;
     }
 
@@ -370,11 +382,13 @@ static int32_t prv_KalmanUpdate(my_controller_kalman_filter_t *filter,
 
     sample_cdeg = prv_NormalizeAbsoluteCdeg(sample_cdeg);
 
-    if (filter == NULL) {
+    if (filter == NULL)
+    {
         return sample_cdeg;
     }
 
-    if (filter->is_initialized == false) {
+    if (filter->is_initialized == false)
+    {
         filter->estimate_cdeg = (float)sample_cdeg;
         filter->error_covariance = MY_CONTROLLER_KALMAN_INITIAL_COVARIANCE;
         filter->is_initialized = true;
@@ -391,7 +405,8 @@ static int32_t prv_KalmanUpdate(my_controller_kalman_filter_t *filter,
      * Bám nhanh vào mẫu mới giúp bộ lọc không tạo sai số trễ sau chuyển động.
      */
     if ((innovation_cdeg > MY_CONTROLLER_KALMAN_FAST_TRACK_CDEG) ||
-        (innovation_cdeg < -MY_CONTROLLER_KALMAN_FAST_TRACK_CDEG)) {
+        (innovation_cdeg < -MY_CONTROLLER_KALMAN_FAST_TRACK_CDEG))
+    {
         filter->estimate_cdeg = (float)sample_cdeg;
         filter->error_covariance = MY_CONTROLLER_KALMAN_INITIAL_COVARIANCE;
         return sample_cdeg;
@@ -402,11 +417,13 @@ static int32_t prv_KalmanUpdate(my_controller_kalman_filter_t *filter,
     filter->estimate_cdeg += kalman_gain * innovation_cdeg;
     filter->error_covariance *= (1.0f - kalman_gain);
 
-    while (filter->estimate_cdeg < 0.0f) {
+    while (filter->estimate_cdeg < 0.0f)
+    {
         filter->estimate_cdeg += (float)MY_CONTROLLER_FULL_TURN_CDEG;
     }
 
-    while (filter->estimate_cdeg >= (float)MY_CONTROLLER_FULL_TURN_CDEG) {
+    while (filter->estimate_cdeg >= (float)MY_CONTROLLER_FULL_TURN_CDEG)
+    {
         filter->estimate_cdeg -= (float)MY_CONTROLLER_FULL_TURN_CDEG;
     }
 
@@ -426,11 +443,13 @@ static int32_t prv_NormalizeSensorYawCdeg(int32_t sensor_angle_cdeg)
 {
     int32_t yaw_cdeg = sensor_angle_cdeg - s_sensor_zero_cdeg;
 
-    while (yaw_cdeg < 0) {
+    while (yaw_cdeg < 0)
+    {
         yaw_cdeg += MY_CONTROLLER_FULL_TURN_CDEG;
     }
 
-    while (yaw_cdeg >= MY_CONTROLLER_FULL_TURN_CDEG) {
+    while (yaw_cdeg >= MY_CONTROLLER_FULL_TURN_CDEG)
+    {
         yaw_cdeg -= MY_CONTROLLER_FULL_TURN_CDEG;
     }
 
@@ -444,7 +463,8 @@ static int32_t prv_NormalizeSensorYawCdeg(int32_t sensor_angle_cdeg)
  */
 static int32_t prv_ConvertSensorAngleCdeg(const AS5600_Data_t *data)
 {
-    if (data == NULL) {
+    if (data == NULL)
+    {
         return 0;
     }
 
@@ -467,12 +487,14 @@ static TCA9548A_Status_t prv_ReadSensorAngleCdeg(
 {
     TCA9548A_Status_t sensor_status;
 
-    if ((data == NULL) || (angle_cdeg == NULL)) {
+    if ((data == NULL) || (angle_cdeg == NULL))
+    {
         return TCA9548A_ERR_NULL_PTR;
     }
 
     sensor_status = TCA9548A_ReadSensor(&s_mux, channel, data);
-    if (sensor_status != TCA9548A_OK) {
+    if (sensor_status != TCA9548A_OK)
+    {
         return sensor_status;
     }
 
@@ -485,11 +507,13 @@ static int32_t prv_CalculateShortestThreeSensorDeltaCdeg(int32_t zero_cdeg,
 {
     int32_t delta_cdeg = angle_cdeg - zero_cdeg;
 
-    while (delta_cdeg > MY_CONTROLLER_HALF_TURN_CDEG) {
+    while (delta_cdeg > MY_CONTROLLER_HALF_TURN_CDEG)
+    {
         delta_cdeg -= MY_CONTROLLER_FULL_TURN_CDEG;
     }
 
-    while (delta_cdeg < -MY_CONTROLLER_HALF_TURN_CDEG) {
+    while (delta_cdeg < -MY_CONTROLLER_HALF_TURN_CDEG)
+    {
         delta_cdeg += MY_CONTROLLER_FULL_TURN_CDEG;
     }
 
@@ -503,22 +527,19 @@ static int32_t prv_ScaleSensorDeltaCdeg(int32_t delta_cdeg,
     uint32_t abs_delta_cdeg;
     uint32_t scaled_abs_cdeg;
 
-    if ((delta_cdeg == 0) || (numerator == 0U)) {
+    if ((delta_cdeg == 0) || (numerator == 0U))
+    {
         return 0;
     }
 
-    abs_delta_cdeg = (delta_cdeg < 0) ?
-        (uint32_t)(-delta_cdeg) :
-        (uint32_t)delta_cdeg;
+    abs_delta_cdeg = (delta_cdeg < 0) ? (uint32_t)(-delta_cdeg) : (uint32_t)delta_cdeg;
 
     scaled_abs_cdeg = (uint32_t)((((uint64_t)abs_delta_cdeg *
                                    (uint64_t)denominator) +
                                   ((uint64_t)numerator / 2U)) /
                                  (uint64_t)numerator);
 
-    return (delta_cdeg < 0) ?
-        -(int32_t)scaled_abs_cdeg :
-        (int32_t)scaled_abs_cdeg;
+    return (delta_cdeg < 0) ? -(int32_t)scaled_abs_cdeg : (int32_t)scaled_abs_cdeg;
 }
 
 /**
@@ -552,7 +573,8 @@ static TMC2209_DirectionTypeDef prv_GetThreeMotorDirection(
     int32_t delta_cdeg,
     TMC2209_DirectionTypeDef forward_direction)
 {
-    if (delta_cdeg >= 0) {
+    if (delta_cdeg >= 0)
+    {
         return forward_direction;
     }
 
@@ -572,13 +594,12 @@ static uint32_t prv_CalculateMotorStepsFromCdeg(
     uint32_t angle_abs_cdeg;
     uint32_t scaled_steps_per_turn;
 
-    if (hmotor == NULL) {
+    if (hmotor == NULL)
+    {
         return 0U;
     }
 
-    angle_abs_cdeg = (angle_cdeg < 0) ?
-        (uint32_t)(-angle_cdeg) :
-        (uint32_t)angle_cdeg;
+    angle_abs_cdeg = (angle_cdeg < 0) ? (uint32_t)(-angle_cdeg) : (uint32_t)angle_cdeg;
 
     scaled_steps_per_turn = (uint32_t)((uint64_t)hmotor->steps_per_rev *
                                        (uint64_t)hmotor->microstep);
@@ -600,7 +621,8 @@ static uint32_t prv_ScaleMotorSteps(uint32_t steps,
                                     uint32_t numerator,
                                     uint32_t denominator)
 {
-    if ((steps == 0U) || (denominator == 0U)) {
+    if ((steps == 0U) || (denominator == 0U))
+    {
         return 0U;
     }
 
@@ -640,11 +662,13 @@ static int32_t prv_CalculateSensorDeltaCdeg(int32_t start_cdeg,
      * Khi yaw đi qua mốc 0/360, delta thô sẽ đổi dấu. Hướng lệnh đã gửi cho
      * motor là cơ sở để đưa delta cảm biến về cùng chiều vật lý cần kiểm tra.
      */
-    if ((expected_delta_cdeg >= 0) && (sensor_delta_cdeg < 0)) {
+    if ((expected_delta_cdeg >= 0) && (sensor_delta_cdeg < 0))
+    {
         sensor_delta_cdeg += MY_CONTROLLER_FULL_TURN_CDEG;
     }
 
-    if ((expected_delta_cdeg < 0) && (sensor_delta_cdeg > 0)) {
+    if ((expected_delta_cdeg < 0) && (sensor_delta_cdeg > 0))
+    {
         sensor_delta_cdeg -= MY_CONTROLLER_FULL_TURN_CDEG;
     }
 
@@ -666,44 +690,44 @@ static void prv_StopThreeMotors(void)
  */
 void MyController_MotorsConfig(void)
 {
-    motor1.id             = 0U;
-    motor1.htim           = &htim2;
-    motor1.tim_channel    = TIM_CHANNEL_1;
-    motor1.dir_port       = DIR_1_GPIO_Port;
-    motor1.dir_pin        = DIR_1_Pin;
-    motor1.en_port        = EN_1_GPIO_Port;
-    motor1.en_pin         = EN_1_Pin;
+    motor1.id = 0U;
+    motor1.htim = &htim2;
+    motor1.tim_channel = TIM_CHANNEL_1;
+    motor1.dir_port = DIR_1_GPIO_Port;
+    motor1.dir_pin = DIR_1_Pin;
+    motor1.en_port = EN_1_GPIO_Port;
+    motor1.en_pin = EN_1_Pin;
     motor1.timer_clock_hz = TMC2209_TIMER_CLOCK_HZ;
-    motor1.prescaler      = TMC2209_TIMER_PRESCALER;
-    motor1.steps_per_rev  = TMC2209_MOTOR_STEPS_REV;
-    motor1.microstep      = TMC2209_MICROSTEP_16;
-    motor1.slave_address  = TMC2209_SLAVE_ADD1;
+    motor1.prescaler = TMC2209_TIMER_PRESCALER;
+    motor1.steps_per_rev = TMC2209_MOTOR_STEPS_REV;
+    motor1.microstep = TMC2209_MICROSTEP_16;
+    motor1.slave_address = TMC2209_SLAVE_ADD1;
 
-    motor2.id             = 1U;
-    motor2.htim           = &htim3;
-    motor2.tim_channel    = TIM_CHANNEL_1;
-    motor2.dir_port       = DIR_2_GPIO_Port;
-    motor2.dir_pin        = DIR_2_Pin;
-    motor2.en_port        = EN_2_GPIO_Port;
-    motor2.en_pin         = EN_2_Pin;
+    motor2.id = 1U;
+    motor2.htim = &htim3;
+    motor2.tim_channel = TIM_CHANNEL_1;
+    motor2.dir_port = DIR_2_GPIO_Port;
+    motor2.dir_pin = DIR_2_Pin;
+    motor2.en_port = EN_2_GPIO_Port;
+    motor2.en_pin = EN_2_Pin;
     motor2.timer_clock_hz = TMC2209_TIMER_CLOCK_HZ;
-    motor2.prescaler      = TMC2209_TIMER_PRESCALER;
-    motor2.steps_per_rev  = TMC2209_MOTOR_STEPS_REV;
-    motor2.microstep      = TMC2209_MICROSTEP_16;
-    motor2.slave_address  = TMC2209_SLAVE_ADD2;
+    motor2.prescaler = TMC2209_TIMER_PRESCALER;
+    motor2.steps_per_rev = TMC2209_MOTOR_STEPS_REV;
+    motor2.microstep = TMC2209_MICROSTEP_16;
+    motor2.slave_address = TMC2209_SLAVE_ADD2;
 
-    motor3.id             = 2U;
-    motor3.htim           = &htim4;
-    motor3.tim_channel    = TIM_CHANNEL_1;
-    motor3.dir_port       = DIR_3_GPIO_Port;
-    motor3.dir_pin        = DIR_3_Pin;
-    motor3.en_port        = EN_3_GPIO_Port;
-    motor3.en_pin         = EN_3_Pin;
+    motor3.id = 2U;
+    motor3.htim = &htim4;
+    motor3.tim_channel = TIM_CHANNEL_1;
+    motor3.dir_port = DIR_3_GPIO_Port;
+    motor3.dir_pin = DIR_3_Pin;
+    motor3.en_port = EN_3_GPIO_Port;
+    motor3.en_pin = EN_3_Pin;
     motor3.timer_clock_hz = TMC2209_TIMER_CLOCK_HZ;
-    motor3.prescaler      = TMC2209_TIMER_PRESCALER;
-    motor3.steps_per_rev  = TMC2209_MOTOR_STEPS_REV;
-    motor3.microstep      = TMC2209_MICROSTEP_16;
-    motor3.slave_address  = TMC2209_SLAVE_ADD3;
+    motor3.prescaler = TMC2209_TIMER_PRESCALER;
+    motor3.steps_per_rev = TMC2209_MOTOR_STEPS_REV;
+    motor3.microstep = TMC2209_MICROSTEP_16;
+    motor3.slave_address = TMC2209_SLAVE_ADD3;
 }
 
 /**
@@ -751,33 +775,39 @@ MyController_Status_t MyController_Init(void)
     s_current_yaw_cdeg = 0;
     prv_KalmanReset(&s_sensor_filter);
 
-    if (TCA9548A_Init(&s_mux, TCA9548A_ADDR_A000) != TCA9548A_OK) {
+    if (TCA9548A_Init(&s_mux, TCA9548A_ADDR_A000) != TCA9548A_OK)
+    {
         return MY_CONTROLLER_ERR_SENSOR;
     }
 
     if (TCA9548A_RegisterSensor(&s_mux,
                                 MY_CONTROLLER_SENSOR1_CHANNEL,
-                                "AS5600_CH0") != TCA9548A_OK) {
+                                "AS5600_CH0") != TCA9548A_OK)
+    {
         return MY_CONTROLLER_ERR_SENSOR;
     }
 
     if (TCA9548A_RegisterSensor(&s_mux,
                                 MY_CONTROLLER_SENSOR2_CHANNEL,
-                                "AS5600_CH1") != TCA9548A_OK) {
+                                "AS5600_CH1") != TCA9548A_OK)
+    {
         return MY_CONTROLLER_ERR_SENSOR;
     }
 
     if (TCA9548A_RegisterSensor(&s_mux,
                                 MY_CONTROLLER_SENSOR3_CHANNEL,
-                                "AS5600_CH2") != TCA9548A_OK) {
+                                "AS5600_CH2") != TCA9548A_OK)
+    {
         return MY_CONTROLLER_ERR_SENSOR;
     }
 
-    if (TCA9548A_InitAllSensors(&s_mux) != TCA9548A_OK) {
+    if (TCA9548A_InitAllSensors(&s_mux) != TCA9548A_OK)
+    {
         return MY_CONTROLLER_ERR_SENSOR;
     }
 
-    if (MyController_ResetThreeSensorZero() != MY_CONTROLLER_OK) {
+    if (MyController_ResetThreeSensorZero() != MY_CONTROLLER_OK)
+    {
         return MY_CONTROLLER_ERR_SENSOR;
     }
 
@@ -793,7 +823,8 @@ MyController_Status_t MyController_SetZeroFromSensor(void)
     int32_t sensor_angle_cdeg = 0;
 
     if (MyController_ReadSensorAbsoluteCdeg(&sensor_angle_cdeg) !=
-        MY_CONTROLLER_OK) {
+        MY_CONTROLLER_OK)
+    {
         return MY_CONTROLLER_ERR_SENSOR;
     }
 
@@ -811,19 +842,22 @@ MyController_Status_t MyController_ResetThreeSensorZero(void)
 
     if (prv_ReadSensorAngleCdeg(MY_CONTROLLER_SENSOR1_CHANNEL,
                                 &s_sensor1_data,
-                                &sensor1_angle_cdeg) != TCA9548A_OK) {
+                                &sensor1_angle_cdeg) != TCA9548A_OK)
+    {
         return MY_CONTROLLER_ERR_SENSOR;
     }
 
     if (prv_ReadSensorAngleCdeg(MY_CONTROLLER_SENSOR2_CHANNEL,
                                 &s_sensor2_data,
-                                &sensor2_angle_cdeg) != TCA9548A_OK) {
+                                &sensor2_angle_cdeg) != TCA9548A_OK)
+    {
         return MY_CONTROLLER_ERR_SENSOR;
     }
 
     if (prv_ReadSensorAngleCdeg(MY_CONTROLLER_SENSOR3_CHANNEL,
                                 &s_sensor3_data,
-                                &sensor3_angle_cdeg) != TCA9548A_OK) {
+                                &sensor3_angle_cdeg) != TCA9548A_OK)
+    {
         return MY_CONTROLLER_ERR_SENSOR;
     }
 
@@ -841,13 +875,15 @@ MyController_Status_t MyController_ResetThreeSensorZero(void)
 MyController_Status_t MyController_ReadSensorAbsoluteCdeg(
     int32_t *sensor_angle_cdeg)
 {
-    if (sensor_angle_cdeg == NULL) {
+    if (sensor_angle_cdeg == NULL)
+    {
         return MY_CONTROLLER_ERR_NULL_PTR;
     }
 
     if (prv_ReadSensorAngleCdeg(MY_CONTROLLER_SENSOR1_CHANNEL,
                                 &s_sensor1_data,
-                                sensor_angle_cdeg) != TCA9548A_OK) {
+                                sensor_angle_cdeg) != TCA9548A_OK)
+    {
         return MY_CONTROLLER_ERR_SENSOR;
     }
 
@@ -873,7 +909,8 @@ MyController_Status_t MyController_ReadThreeSensors(
     int32_t sensor_angle_cdeg = 0;
     int32_t sensor_delta_cdeg = 0;
 
-    if (readout == NULL) {
+    if (readout == NULL)
+    {
         return MY_CONTROLLER_ERR_NULL_PTR;
     }
 
@@ -885,7 +922,8 @@ MyController_Status_t MyController_ReadThreeSensors(
         MY_CONTROLLER_SENSOR1_CHANNEL,
         &s_sensor1_data,
         &sensor_angle_cdeg);
-    if (readout->sensor1_status == (int8_t)TCA9548A_OK) {
+    if (readout->sensor1_status == (int8_t)TCA9548A_OK)
+    {
         sensor_delta_cdeg = prv_CalculateShortestThreeSensorDeltaCdeg(
             s_sensor1_zero_cdeg,
             sensor_angle_cdeg);
@@ -894,7 +932,9 @@ MyController_Status_t MyController_ReadThreeSensors(
             MY_CONTROLLER_MOTOR1_STEP_SCALE_NUM,
             MY_CONTROLLER_MOTOR1_STEP_SCALE_DEN);
         readout->sensor1_raw_angle = s_sensor1_data.raw_angle;
-    } else {
+    }
+    else
+    {
         readout->sensor1_angle_cdeg = 0;
         readout->sensor1_raw_angle = 0U;
     }
@@ -903,7 +943,8 @@ MyController_Status_t MyController_ReadThreeSensors(
         MY_CONTROLLER_SENSOR2_CHANNEL,
         &s_sensor2_data,
         &sensor_angle_cdeg);
-    if (readout->sensor2_status == (int8_t)TCA9548A_OK) {
+    if (readout->sensor2_status == (int8_t)TCA9548A_OK)
+    {
         sensor_delta_cdeg = prv_CalculateShortestThreeSensorDeltaCdeg(
             s_sensor2_zero_cdeg,
             sensor_angle_cdeg);
@@ -912,7 +953,9 @@ MyController_Status_t MyController_ReadThreeSensors(
             MY_CONTROLLER_MOTOR2_STEP_SCALE_NUM,
             MY_CONTROLLER_MOTOR2_STEP_SCALE_DEN);
         readout->sensor2_raw_angle = s_sensor2_data.raw_angle;
-    } else {
+    }
+    else
+    {
         readout->sensor2_angle_cdeg = 0;
         readout->sensor2_raw_angle = 0U;
     }
@@ -921,7 +964,8 @@ MyController_Status_t MyController_ReadThreeSensors(
         MY_CONTROLLER_SENSOR3_CHANNEL,
         &s_sensor3_data,
         &sensor_angle_cdeg);
-    if (readout->sensor3_status == (int8_t)TCA9548A_OK) {
+    if (readout->sensor3_status == (int8_t)TCA9548A_OK)
+    {
         sensor_delta_cdeg = prv_CalculateShortestThreeSensorDeltaCdeg(
             s_sensor3_zero_cdeg,
             sensor_angle_cdeg);
@@ -930,7 +974,9 @@ MyController_Status_t MyController_ReadThreeSensors(
             MY_CONTROLLER_MOTOR3_STEP_SCALE_NUM,
             MY_CONTROLLER_MOTOR3_STEP_SCALE_DEN);
         readout->sensor3_raw_angle = s_sensor3_data.raw_angle;
-    } else {
+    }
+    else
+    {
         readout->sensor3_angle_cdeg = 0;
         readout->sensor3_raw_angle = 0U;
     }
@@ -947,12 +993,14 @@ MyController_Status_t MyController_ReadSensorYawCdeg(int32_t *sensor_yaw_cdeg)
 {
     int32_t sensor_angle_cdeg = 0;
 
-    if (sensor_yaw_cdeg == NULL) {
+    if (sensor_yaw_cdeg == NULL)
+    {
         return MY_CONTROLLER_ERR_NULL_PTR;
     }
 
     if (MyController_ReadSensorAbsoluteCdeg(&sensor_angle_cdeg) !=
-        MY_CONTROLLER_OK) {
+        MY_CONTROLLER_OK)
+    {
         return MY_CONTROLLER_ERR_SENSOR;
     }
 
@@ -974,12 +1022,14 @@ MyController_Status_t MyController_StartTargetMove(
     int32_t move_delta_cdeg;
     uint32_t move_steps;
 
-    if (context == NULL) {
+    if (context == NULL)
+    {
         return MY_CONTROLLER_ERR_NULL_PTR;
     }
 
     if (MyController_ReadSensorYawCdeg(&context->start_sensor_yaw_cdeg) !=
-        MY_CONTROLLER_OK) {
+        MY_CONTROLLER_OK)
+    {
         return MY_CONTROLLER_ERR_SENSOR;
     }
 
@@ -992,7 +1042,8 @@ MyController_Status_t MyController_StartTargetMove(
     context->move_delta_cdeg = move_delta_cdeg;
     context->target_steps = move_steps;
 
-    if (move_steps == 0U) {
+    if (move_steps == 0U)
+    {
         return MY_CONTROLLER_OK;
     }
 
@@ -1001,7 +1052,8 @@ MyController_Status_t MyController_StartTargetMove(
                                      move_steps,
                                      prv_GetDirectionFromDelta(move_delta_cdeg),
                                      MY_CONTROLLER_MOTOR_SPEED_HZ);
-    if (motor_status != TMC2209_OK) {
+    if (motor_status != TMC2209_OK)
+    {
         return MY_CONTROLLER_ERR_MOTOR;
     }
 
@@ -1021,11 +1073,13 @@ MyController_Status_t MyController_StartThreeMotorMove(
     TMC2209_StatusTypeDef motor_status;
     TMC2209_DirectionTypeDef motor_direction;
 
-    if ((command == NULL) || (context == NULL)) {
+    if ((command == NULL) || (context == NULL))
+    {
         return MY_CONTROLLER_ERR_NULL_PTR;
     }
 
-    if (MyController_IsThreeMotorMoveRunning() == true) {
+    if (MyController_IsThreeMotorMoveRunning() == true)
+    {
         return MY_CONTROLLER_ERR_MOTOR;
     }
 
@@ -1058,7 +1112,8 @@ MyController_Status_t MyController_StartThreeMotorMove(
      * Ba giá trị USB là tọa độ tuyệt đối. Dấu của delta quyết định chiều để
      * 0 -> 120 đi thuận, còn 360 -> 120 tự quay ngược về 120.
      */
-    if (context->motor1_target_steps > 0U) {
+    if (context->motor1_target_steps > 0U)
+    {
         motor_direction = prv_GetThreeMotorDirection(
             context->motor1_delta_cdeg,
             MY_CONTROLLER_MOTOR1_FORWARD_DIR);
@@ -1066,13 +1121,15 @@ MyController_Status_t MyController_StartThreeMotorMove(
                                          context->motor1_target_steps,
                                          motor_direction,
                                          MY_CONTROLLER_THREE_MOTOR_SPEED_HZ);
-        if (motor_status != TMC2209_OK) {
+        if (motor_status != TMC2209_OK)
+        {
             prv_StopThreeMotors();
             return MY_CONTROLLER_ERR_MOTOR;
         }
     }
 
-    if (context->motor2_target_steps > 0U) {
+    if (context->motor2_target_steps > 0U)
+    {
         motor_direction = prv_GetThreeMotorDirection(
             context->motor2_delta_cdeg,
             MY_CONTROLLER_MOTOR2_FORWARD_DIR);
@@ -1080,13 +1137,15 @@ MyController_Status_t MyController_StartThreeMotorMove(
                                          context->motor2_target_steps,
                                          motor_direction,
                                          MY_CONTROLLER_THREE_MOTOR_SPEED_HZ);
-        if (motor_status != TMC2209_OK) {
+        if (motor_status != TMC2209_OK)
+        {
             prv_StopThreeMotors();
             return MY_CONTROLLER_ERR_MOTOR;
         }
     }
 
-    if (context->motor3_target_steps > 0U) {
+    if (context->motor3_target_steps > 0U)
+    {
         motor_direction = prv_GetThreeMotorDirection(
             context->motor3_delta_cdeg,
             MY_CONTROLLER_MOTOR3_FORWARD_DIR);
@@ -1094,7 +1153,8 @@ MyController_Status_t MyController_StartThreeMotorMove(
                                          context->motor3_target_steps,
                                          motor_direction,
                                          MY_CONTROLLER_THREE_MOTOR_SPEED_HZ);
-        if (motor_status != TMC2209_OK) {
+        if (motor_status != TMC2209_OK)
+        {
             prv_StopThreeMotors();
             return MY_CONTROLLER_ERR_MOTOR;
         }
@@ -1131,11 +1191,13 @@ bool MyController_IsThreeMotorMoveRunning(void)
 MyController_Status_t MyController_FinishThreeMotorMove(
     const MyController_ThreeMotorMoveContext_t *context)
 {
-    if (context == NULL) {
+    if (context == NULL)
+    {
         return MY_CONTROLLER_ERR_NULL_PTR;
     }
 
-    if (MyController_IsThreeMotorMoveRunning() == true) {
+    if (MyController_IsThreeMotorMoveRunning() == true)
+    {
         return MY_CONTROLLER_ERR_MOTOR;
     }
 
@@ -1155,16 +1217,19 @@ MyController_Status_t MyController_FinishTargetMove(
     const MyController_MoveContext_t *context,
     MyController_MoveResult_t *result)
 {
-    if ((context == NULL) || (result == NULL)) {
+    if ((context == NULL) || (result == NULL))
+    {
         return MY_CONTROLLER_ERR_NULL_PTR;
     }
 
-    if (MyController_IsTargetMotorRunning() == true) {
+    if (MyController_IsTargetMotorRunning() == true)
+    {
         return MY_CONTROLLER_ERR_MOTOR;
     }
 
     if (MyController_ReadSensorYawCdeg(&result->end_sensor_yaw_cdeg) !=
-        MY_CONTROLLER_OK) {
+        MY_CONTROLLER_OK)
+    {
         return MY_CONTROLLER_ERR_SENSOR;
     }
 
@@ -1197,15 +1262,18 @@ uint32_t MyController_CalculateMotorStepsFromAngle(int32_t angle_cdeg)
  */
 void HAL_TIM_PWM_PulseFinishedCallback(TIM_HandleTypeDef *htim)
 {
-    if (htim == motor1.htim) {
+    if (htim == motor1.htim)
+    {
         (void)TMC2209_UpdateSteps(&motor1);
     }
 
-    if (htim == motor2.htim) {
+    if (htim == motor2.htim)
+    {
         (void)TMC2209_UpdateSteps(&motor2);
     }
 
-    if (htim == motor3.htim) {
+    if (htim == motor3.htim)
+    {
         (void)TMC2209_UpdateSteps(&motor3);
     }
 }
@@ -1231,8 +1299,14 @@ static uint32_t prv_TrapVelToHz(float vel_dps, uint32_t steps_per_turn)
 
     hz = (uint32_t)((vel_dps * (float)steps_per_turn) / 360.0f);
 
-    if (hz < MY_RUNNER_MIN_SPEED_HZ) { hz = MY_RUNNER_MIN_SPEED_HZ; }
-    if (hz > MY_RUNNER_MAX_SPEED_HZ) { hz = MY_RUNNER_MAX_SPEED_HZ; }
+    if (hz < MY_RUNNER_MIN_SPEED_HZ)
+    {
+        hz = MY_RUNNER_MIN_SPEED_HZ;
+    }
+    if (hz > MY_RUNNER_MAX_SPEED_HZ)
+    {
+        hz = MY_RUNNER_MAX_SPEED_HZ;
+    }
 
     return hz;
 }
@@ -1296,8 +1370,14 @@ MyController_Status_t MyController_StartTrapMove(
     abs2 = fabsf(delta2_deg);
     abs3 = fabsf(delta3_deg);
     dist_max = abs1;
-    if (abs2 > dist_max) { dist_max = abs2; }
-    if (abs3 > dist_max) { dist_max = abs3; }
+    if (abs2 > dist_max)
+    {
+        dist_max = abs2;
+    }
+    if (abs3 > dist_max)
+    {
+        dist_max = abs3;
+    }
 
     if (dist_max < 0.01f)
     {
@@ -1319,23 +1399,23 @@ MyController_Status_t MyController_StartTrapMove(
 
     Traj_Init(&s_traj1,
               (float)command->motor1_angle_cdeg / 100.0f,
-              (float)s_motor1_current_cdeg     / 100.0f,
+              (float)s_motor1_current_cdeg / 100.0f,
               k1 * MY_CONTROLLER_TRAP_V_MAX_DPS,
               k1 * MY_CONTROLLER_TRAP_ACC_DPS2);
 
     Traj_Init(&s_traj2,
               (float)command->motor2_angle_cdeg / 100.0f,
-              (float)s_motor2_current_cdeg     / 100.0f,
+              (float)s_motor2_current_cdeg / 100.0f,
               k2 * MY_CONTROLLER_TRAP_V_MAX_DPS,
               k2 * MY_CONTROLLER_TRAP_ACC_DPS2);
 
     Traj_Init(&s_traj3,
               (float)command->motor3_angle_cdeg / 100.0f,
-              (float)s_motor3_current_cdeg     / 100.0f,
+              (float)s_motor3_current_cdeg / 100.0f,
               k3 * MY_CONTROLLER_TRAP_V_MAX_DPS,
               k3 * MY_CONTROLLER_TRAP_ACC_DPS2);
 
-    s_trap_active      = true;
+    s_trap_active = true;
     s_trap_last_tick_ms = HAL_GetTick();
 
     return MY_CONTROLLER_OK;
@@ -1350,9 +1430,9 @@ MyController_Status_t MyController_StartTrapMove(
 void MyController_TrapProcess(void)
 {
     uint32_t now_ms;
-    float    prev_pos_deg;
-    float    new_pos_deg;
-    int32_t  delta_cdeg;
+    float prev_pos_deg;
+    float new_pos_deg;
+    int32_t delta_cdeg;
     uint32_t steps;
     uint32_t hz;
     uint32_t steps_per_turn;
@@ -1373,12 +1453,12 @@ void MyController_TrapProcess(void)
     /* Output steps per turn = motor_steps × gear_ratio(NUM/DEN) để hz khớp
      * với output velocity: hz = v_output × output_steps_per_turn / 360. */
     steps_per_turn = (uint32_t)(((uint64_t)motor1.steps_per_rev *
-                                  (uint64_t)motor1.microstep *
-                                  MY_CONTROLLER_MOTOR1_STEP_SCALE_NUM) /
-                                 MY_CONTROLLER_MOTOR1_STEP_SCALE_DEN);
+                                 (uint64_t)motor1.microstep *
+                                 MY_CONTROLLER_MOTOR1_STEP_SCALE_NUM) /
+                                MY_CONTROLLER_MOTOR1_STEP_SCALE_DEN);
     prev_pos_deg = s_traj1.current_pos;
-    new_pos_deg  = Traj_Update(&s_traj1, MY_CONTROLLER_TRAP_DT_S);
-    delta_cdeg   = (int32_t)((new_pos_deg - prev_pos_deg) * 100.0f);
+    new_pos_deg = Traj_Update(&s_traj1, MY_CONTROLLER_TRAP_DT_S);
+    delta_cdeg = (int32_t)((new_pos_deg - prev_pos_deg) * 100.0f);
     steps = prv_ScaleMotorSteps(
         prv_CalculateMotorStepsFromCdeg(&motor1, delta_cdeg),
         MY_CONTROLLER_MOTOR1_STEP_SCALE_NUM,
@@ -1395,12 +1475,12 @@ void MyController_TrapProcess(void)
 
     /* --- Motor 2 --- */
     steps_per_turn = (uint32_t)(((uint64_t)motor2.steps_per_rev *
-                                  (uint64_t)motor2.microstep *
-                                  MY_CONTROLLER_MOTOR2_STEP_SCALE_NUM) /
-                                 MY_CONTROLLER_MOTOR2_STEP_SCALE_DEN);
+                                 (uint64_t)motor2.microstep *
+                                 MY_CONTROLLER_MOTOR2_STEP_SCALE_NUM) /
+                                MY_CONTROLLER_MOTOR2_STEP_SCALE_DEN);
     prev_pos_deg = s_traj2.current_pos;
-    new_pos_deg  = Traj_Update(&s_traj2, MY_CONTROLLER_TRAP_DT_S);
-    delta_cdeg   = (int32_t)((new_pos_deg - prev_pos_deg) * 100.0f);
+    new_pos_deg = Traj_Update(&s_traj2, MY_CONTROLLER_TRAP_DT_S);
+    delta_cdeg = (int32_t)((new_pos_deg - prev_pos_deg) * 100.0f);
     steps = prv_ScaleMotorSteps(
         prv_CalculateMotorStepsFromCdeg(&motor2, delta_cdeg),
         MY_CONTROLLER_MOTOR2_STEP_SCALE_NUM,
@@ -1417,12 +1497,12 @@ void MyController_TrapProcess(void)
 
     /* --- Motor 3 --- */
     steps_per_turn = (uint32_t)(((uint64_t)motor3.steps_per_rev *
-                                  (uint64_t)motor3.microstep *
-                                  MY_CONTROLLER_MOTOR3_STEP_SCALE_NUM) /
-                                 MY_CONTROLLER_MOTOR3_STEP_SCALE_DEN);
+                                 (uint64_t)motor3.microstep *
+                                 MY_CONTROLLER_MOTOR3_STEP_SCALE_NUM) /
+                                MY_CONTROLLER_MOTOR3_STEP_SCALE_DEN);
     prev_pos_deg = s_traj3.current_pos;
-    new_pos_deg  = Traj_Update(&s_traj3, MY_CONTROLLER_TRAP_DT_S);
-    delta_cdeg   = (int32_t)((new_pos_deg - prev_pos_deg) * 100.0f);
+    new_pos_deg = Traj_Update(&s_traj3, MY_CONTROLLER_TRAP_DT_S);
+    delta_cdeg = (int32_t)((new_pos_deg - prev_pos_deg) * 100.0f);
     steps = prv_ScaleMotorSteps(
         prv_CalculateMotorStepsFromCdeg(&motor3, delta_cdeg),
         MY_CONTROLLER_MOTOR3_STEP_SCALE_NUM,

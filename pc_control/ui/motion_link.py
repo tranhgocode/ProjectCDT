@@ -14,14 +14,14 @@ class MotionLink:
     submit() sends immediately when at least MIN_INTERVAL_SECONDS have
     passed since the previous frame; otherwise it stages only the newest
     target (trailing pending). The main loop calls flush() every frame,
-    so the final target always reaches the wire and the end position is
-    never lost. Identical consecutive targets are deduplicated, and
-    without an attached link submit() is a no-op that sends no bytes.
+    so the final target can reach the wire. For hardware, the guard also
+    checks the move and waits for the previous command's completion.
     """
 
-    def __init__(self, clock=time.monotonic, min_interval=MIN_INTERVAL_SECONDS):
+    def __init__(self, clock=time.monotonic, min_interval=MIN_INTERVAL_SECONDS, *, guard=None):
         self.clock = clock
         self.min_interval = min_interval
+        self.guard = guard
         self._link = None
         self._last_sent = None
         self._last_sent_at = None
@@ -31,6 +31,15 @@ class MotionLink:
     def connected(self):
         return self._link is not None
 
+    @property
+    def error(self):
+        return self.guard.error if self.guard is not None else None
+
+    def cancel_pending(self):
+        """Drop the unsent target. Return whether STM32 may still be moving."""
+        self._pending = None
+        return self.guard is not None and self.guard.waiting
+
     def attach(self, link):
         """Bind the current serial link; idempotent for the same object."""
         if link is self._link:
@@ -39,6 +48,8 @@ class MotionLink:
         self._last_sent = None
         self._last_sent_at = None
         self._pending = None
+        if self.guard is not None:
+            self.guard.reset(self.connected)
 
     def detach(self):
         self.attach(None)
@@ -49,8 +60,11 @@ class MotionLink:
             return False
         target = np.asarray(motor_angles_radians, dtype=float)
         if self._last_sent is not None and np.array_equal(target, self._last_sent):
+            self._pending = None
             return False
         now = self.clock()
+        if self.guard is not None:
+            self.guard.update(self._link, now)
         if (
             self._last_sent_at is None
             or now - self._last_sent_at >= self.min_interval
@@ -61,9 +75,13 @@ class MotionLink:
 
     def flush(self):
         """Release the staged target once its interval has elapsed."""
-        if not self.connected or self._pending is None:
+        if not self.connected:
             return False
         now = self.clock()
+        if self.guard is not None:
+            self.guard.update(self._link, now)
+        if self._pending is None:
+            return False
         if (
             self._last_sent_at is not None
             and now - self._last_sent_at < self.min_interval
@@ -72,8 +90,14 @@ class MotionLink:
         return self._send(self._pending, now)
 
     def _send(self, target, now):
-        self._link.send_angles(target)
+        if self.guard is not None and self.guard.waiting:
+            self._pending = target
+            return False
+        self._pending = None
+        if self.guard is None:
+            self._link.send_angles(target)
+        elif not self.guard.send(self._link, target, now):
+            return False
         self._last_sent = target
         self._last_sent_at = now
-        self._pending = None
         return True

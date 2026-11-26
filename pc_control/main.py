@@ -1,9 +1,11 @@
+import argparse
 import math
 
 import numpy as np
 import pygame
 from OpenGL.GL import *
 
+from comm.motion_limits import HARDWARE_CALIBRATION, HardwareMotionGuard
 from core.camera import Camera
 from core.scene import Scene
 from drawing_state import DrawingConfig, DrawingPhase, DrawingRenderSnapshot, DrawingState
@@ -83,13 +85,15 @@ def clamp_ground_target(target):
 class SimulationSession:
     """Own the pose, commands, and UI panel state; testable without GL."""
 
-    def __init__(self, controls_rect, comm_rect=None):
+    def __init__(self, controls_rect, comm_rect=None, *, confirm_hardware_zero=False):
         self.controller = SimulationController(
             motor_angles_to_sim_radians(SIM_HOME_MOTOR_ANGLES_DEG)
         )
         self.control_panel = ControlPanel(controls_rect)
         self.comm_bar = CommBar(comm_rect) if comm_rect is not None else None
-        self.motion_link = MotionLink()
+        self.motion_link = MotionLink(guard=HardwareMotionGuard(
+            HARDWARE_CALIBRATION, confirm_zero=confirm_hardware_zero))
+        self._reported_motion_error = None
         self.drawing_state = DrawingState()
         self.drawing_canvas = DrawingCanvas(SAFE_TARGET_RADIUS, DrawingConfig())
         self.drawing_planner = None
@@ -170,6 +174,7 @@ class SimulationSession:
                 self.motion_link.detach()
             else:
                 self.motion_link.attach(self.comm_bar.link)
+            self._report_motion_error()
             return True
         if (event.type == pygame.MOUSEBUTTONDOWN and event.button == 1
                 and self.drawing_state.can_edit
@@ -270,6 +275,7 @@ class SimulationSession:
 
     def _stop_motion(self):
         state = self.drawing_state
+        hardware_moving = self.motion_link.cancel_pending()
         if self.drawing_planner is not None:
             self.drawing_planner.cancel()
             self.drawing_planner = None
@@ -284,6 +290,8 @@ class SimulationSession:
                 state.phase = DrawingPhase.STOPPED
             self.status_text = (state.error if state.phase == DrawingPhase.ERROR and state.error
                                 else 'Motion stopped; the current pose was kept.')
+        if hardware_moving:
+            self.status_text = 'PC motion stopped. STM32 may finish the already sent move.'
 
     def _collect_drawing_samples(self):
         samples = self.controller.drain_drawing_samples()
@@ -323,6 +331,7 @@ class SimulationSession:
                 )
             elif source_at_start == "home":
                 self.status_text = "At the simulation home pose."
+        self._report_motion_error()
         return q_current
 
     def _dispatch_panel_result(self, panel_result):
@@ -338,6 +347,15 @@ class SimulationSession:
         self.motion_link.submit(
             sim_radians_to_motor_angles(self.controller.q_target)
         )
+        self._report_motion_error()
+
+    def _report_motion_error(self):
+        error = self.motion_link.error
+        if error and not self._serial_isolated:
+            self.status_text = error
+            if self.comm_bar is not None and error != self._reported_motion_error:
+                self.comm_bar.add_log(INFO, error)
+        self._reported_motion_error = error
 
     def _dispatch_panel_action(self, action):
         if action.kind == "stop":
@@ -427,7 +445,7 @@ def _ground_position_from_click(position, layout):
     return target, clamped
 
 
-def run_simulation():
+def run_simulation(*, confirm_hardware_zero=False):
     pygame.init()
     initial_size = (1280, 720)
     display_flags = pygame.DOUBLEBUF | pygame.OPENGL | pygame.RESIZABLE
@@ -441,7 +459,8 @@ def run_simulation():
 
     joints = build_robot_4dof(scene)
     initial_layout = calculate_layout(*initial_size)
-    session = SimulationSession(initial_layout.controls, initial_layout.comm)
+    session = SimulationSession(initial_layout.controls, initial_layout.comm,
+                                confirm_hardware_zero=confirm_hardware_zero)
     clock = pygame.time.Clock()
     running = True
 
@@ -528,8 +547,12 @@ def run_simulation():
         pygame.quit()
 
 
-def main():
-    run_simulation()
+def main(argv=None):
+    parser = argparse.ArgumentParser(description="Robot simulation and serial controls.")
+    parser.add_argument('--confirm-hardware-zero', action='store_true',
+                        help='Confirm the first connection is to a calibrated robot at startup zero.')
+    args = parser.parse_args(argv)
+    run_simulation(confirm_hardware_zero=args.confirm_hardware_zero)
 
 
 if __name__ == "__main__":

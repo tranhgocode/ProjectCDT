@@ -197,6 +197,7 @@ file này để phép đổi từ RPM/góc sang xung STEP vẫn đúng.
 | `Src/pid.c` | Đã tạo khung, chưa triển khai logic. | Có thể chứa hàm khởi tạo, reset và tính toán PID. |
 | `Inc/trajectory.h` | Đã tạo khung, chưa có API. | Dành cho tính toán quỹ đạo, ramp tốc độ hoặc profile chuyển động. |
 | `Src/trajectory.c` | Đã tạo khung, chưa triển khai logic. | Có thể chứa profile tăng/giảm tốc, giới hạn vận tốc và gia tốc. |
+| `Inc/servo.h`, `Src/servo.c` | Driver PWM cho servo SG90, chưa được nối vào luồng ứng dụng. | Khởi tạo với timer và kênh PWM do caller cung cấp, bật/tắt PWM và đổi góc sang giá trị compare. |
 
 Hai nhóm file này chưa tham gia vào luồng chạy hiện tại. Khi bổ sung, nên giữ
 chúng độc lập: `trajectory` chỉ tính quỹ đạo, `pid` chỉ tính điều khiển phản

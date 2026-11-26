@@ -6,8 +6,8 @@ from OpenGL.GL import *
 
 from core.camera import Camera
 from core.scene import Scene
-from drawing_state import DrawingConfig, DrawingPhase, DrawingState
-from graphics.drawing_utils import draw_grid, draw_target_point
+from drawing_state import DrawingConfig, DrawingPhase, DrawingRenderSnapshot, DrawingState
+from graphics.drawing_utils import draw_drawing_trace, draw_grid, draw_target_point
 from graphics.renderer import Renderer
 from graphics.ui_renderer import UIRenderer
 from robot.kinematics import (
@@ -94,6 +94,7 @@ class SimulationSession:
         self.drawing_canvas = DrawingCanvas(SAFE_TARGET_RADIUS, DrawingConfig())
         self.drawing_planner = None
         self.drawing_plan = None
+        self.drawing_check_progress = None
         self.drawing_session_active = False
         self.target_position = None
         self.status_text = IDLE_STATUS_TEXT
@@ -104,6 +105,22 @@ class SimulationSession:
 
     def desired_angles_degrees(self):
         return tuple(float(value) for value in np.degrees(self.controller.q_target))
+
+    def drawing_render_snapshot(self):
+        state = self.drawing_state
+        plan = self.drawing_plan
+        checking = self.drawing_check_progress
+        progress = (self.controller.drawing_progress if plan is not None and plan.valid
+                    and state.phase not in (DrawingPhase.EMPTY, DrawingPhase.SKETCHING,
+                                            DrawingPhase.READY, DrawingPhase.CHECKING) else 0.)
+        segment = (plan.error_segment if plan is not None and state.phase == DrawingPhase.ERROR
+                   and plan.stroke_revision == state.stroke.revision else None)
+        return DrawingRenderSnapshot(
+            state.stroke, state.phase, state.error, state.preview, state.trace,
+            progress, self.drawing_canvas.config.min_radius,
+            state.can_submit and not self.controller.is_moving, state.can_edit,
+            segment, checking.checked_points if checking else 0,
+            checking.total_points if checking else 0)
 
     def sync_layout(self, layout):
         # Geometry can change even when no mouse event arrives that frame.
@@ -198,6 +215,7 @@ class SimulationSession:
             return
         state = self.drawing_state
         if action.kind == 'clear':
+            self.drawing_check_progress = None
             self.drawing_planner = None
             self.drawing_plan = None
             self.drawing_session_active = False
@@ -206,6 +224,7 @@ class SimulationSession:
         elif action.kind == 'error':
             self.status_text = state.error
         elif action.kind == 'stroke_changed':
+            self.drawing_check_progress = None
             self.drawing_plan = None
             self.status_text = ('Stroke ready; press OK. Simulation only; COM disconnected.'
                                 if state.phase == DrawingPhase.READY else
@@ -218,6 +237,7 @@ class SimulationSession:
             state.error = None
             state.preview = ()
             self.drawing_plan = None
+            self.drawing_check_progress = None
             self.drawing_planner = DrawingPlanner(
                 state.stroke, self.controller.q_current, self.drawing_canvas.config,
                 self.controller.config, safe_radius=SAFE_TARGET_RADIUS)
@@ -277,6 +297,8 @@ class SimulationSession:
             plan_or_progress = self.drawing_planner.step()
             if isinstance(plan_or_progress, DrawingPlan):
                 self._finish_drawing_preflight(plan_or_progress)
+            else:
+                self.drawing_check_progress = plan_or_progress
             # A plan accepted this frame starts advancing on the next frame.
             return self.controller.q_current
         q_current = self.controller.update(dt)
@@ -476,6 +498,9 @@ def run_simulation():
             draw_grid(size=10, divisions=20)
             renderer.render(scene, camera)
 
+            drawing_snapshot = session.drawing_render_snapshot()
+            draw_drawing_trace(camera, drawing_snapshot.trace)
+
             if session.target_position is not None:
                 _draw_target_marker(camera, session.target_position)
 
@@ -493,6 +518,7 @@ def run_simulation():
                 desired_angles_degrees=session.desired_angles_degrees(),
                 motion_source=session.controller.source,
                 comm_bar=session.comm_bar,
+                drawing_snapshot=drawing_snapshot,
             )
             pygame.display.flip()
     finally:

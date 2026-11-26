@@ -105,3 +105,21 @@ class DrawingState:
     def clear(self):
         self.replace_stroke(())
         self.phase = DrawingPhase.EMPTY
+
+
+@dataclass(frozen=True)
+class DrawingRenderSnapshot:
+    """Read-only view for rendering; tuples are shared until state publishes anew."""
+
+    stroke: DrawingStroke
+    phase: DrawingPhase
+    error: str | None
+    preview: tuple[tuple[float, float], ...]
+    trace: tuple[tuple[float, float, float], ...]
+    progress: float
+    min_radius: float
+    can_submit: bool
+    can_clear: bool
+    error_segment: int | None = None
+    checked_points: int = 0
+    total_points: int = 0

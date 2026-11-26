@@ -1,5 +1,37 @@
-"""Drawing utilities for grid and target points in a Z-up coordinate system."""
+"""Drawing utilities in model coordinates: X-Z ground plane, Y up."""
 from OpenGL.GL import *
+
+
+DRAWING_TRACE_Y_OFFSET = 0.015
+
+
+def draw_drawing_trace(camera, points_world):
+    """Render accepted FK samples with camera view and restore all touched GL state."""
+    if not points_world:
+        return
+    previous_mode = glGetIntegerv(GL_MATRIX_MODE)
+    glPushAttrib(GL_ALL_ATTRIB_BITS)
+    glMatrixMode(GL_MODELVIEW)
+    glPushMatrix()
+    try:
+        glLoadMatrixf(camera.viewMatrix.T)
+        glDisable(GL_LIGHTING)
+        glDisable(GL_TEXTURE_2D)
+        glEnable(GL_DEPTH_TEST)
+        glLineWidth(2.5)
+        glPointSize(4.)
+        glColor3f(18 / 255, 148 / 255, 108 / 255)
+        glBegin(GL_LINE_STRIP if len(points_world) > 1 else GL_POINTS)
+        try:
+            for x, y, z in points_world:
+                glVertex3f(x, y + DRAWING_TRACE_Y_OFFSET, z)
+        finally:
+            glEnd()
+    finally:
+        glMatrixMode(GL_MODELVIEW)
+        glPopMatrix()
+        glPopAttrib()
+        glMatrixMode(previous_mode)
 
 
 def draw_grid(size=20, divisions=20):

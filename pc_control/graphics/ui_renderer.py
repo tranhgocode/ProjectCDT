@@ -6,9 +6,11 @@ import pygame
 from OpenGL.GL import *
 
 from control_state import SIMULATION_CONFIG
+from drawing_state import DrawingPhase
 from ui.comm_bar import DEFAULT_BAUD
-from ui.comm_layout import DROPDOWN_ITEM_HEIGHT, dropdown_list_rect
+from ui.comm_layout import DROPDOWN_ITEM_HEIGHT, DROPDOWN_MAX_ITEMS, dropdown_list_rect
 from ui.control_layout import calculate_control_geometry
+from ui.drawing_canvas import drawing_geometry
 from ui.layout import map_canvas, map_pixels_per_unit, world_to_map
 
 
@@ -17,6 +19,12 @@ LOG_LINE_COLORS = {
     "RX": (18, 94, 78),
     "INFO": (92, 111, 119),
 }
+
+SKETCH_COLOR = (222, 119, 48)
+TRACE_COLOR = (18, 148, 108)
+DRAWING_ERROR_COLOR = (183, 63, 56)
+DRAWING_BUSY_PHASES = (DrawingPhase.SKETCHING, DrawingPhase.CHECKING,
+                       DrawingPhase.APPROACHING, DrawingPhase.DRAWING)
 
 
 class UIRenderer:
@@ -49,6 +57,7 @@ class UIRenderer:
         desired_angles_degrees=None,
         motion_source=None,
         comm_bar=None,
+        drawing_snapshot=None,
     ):
         width, height = logical_size
         framebuffer_width, framebuffer_height = framebuffer_size
@@ -62,6 +71,7 @@ class UIRenderer:
             safe_radius,
             target_position,
             tcp_position,
+            drawing_snapshot,
         )
         self._draw_controls(
             layout.controls,
@@ -69,10 +79,13 @@ class UIRenderer:
             control_panel,
             desired_angles_degrees,
             tcp_position,
-            motion_source,
+            'drawing' if drawing_snapshot is not None
+            and drawing_snapshot.phase in DRAWING_BUSY_PHASES else motion_source,
         )
         panel_error = getattr(control_panel, "error", None)
-        self._draw_status(layout, panel_error or status_text, bool(panel_error))
+        drawing_error = getattr(drawing_snapshot, 'error', None)
+        self._draw_status(layout, drawing_error or panel_error or status_text,
+                          bool(drawing_error or panel_error))
         self._draw_comm_bar(layout.comm, comm_bar)
         self._upload_and_draw(width, height, framebuffer_width, framebuffer_height)
         return pixels_per_unit
@@ -90,18 +103,22 @@ class UIRenderer:
         self.surface.blit(mode_surface, (layout.appbar.right - mode_surface.get_width() - 16, 13))
 
     def _draw_map(
-        self, rect, safe_radius, target_position, tcp_position
+        self, rect, safe_radius, target_position, tcp_position, drawing_snapshot=None
     ):
         pygame.draw.rect(self.surface, (255, 255, 255), self._pygame_rect(rect))
         pygame.draw.rect(self.surface, (208, 220, 221), self._pygame_rect(rect), 1)
-        self._text("TOP VIEW  ·  X–Z", (rect.x + 12, rect.y + 8), self.font_body, (25, 52, 62))
-        self._text("X to right   Z up   ·   model units", (rect.x + 12, rect.y + 25),
-                   self.font_small, (92, 111, 119))
+        if drawing_snapshot is None:
+            self._text("TOP VIEW  ·  X–Z", (rect.x + 12, rect.y + 8), self.font_body, (25, 52, 62))
+            self._text("X to right   Z up   ·   model units", (rect.x + 12, rect.y + 25),
+                       self.font_small, (92, 111, 119))
+        else:
+            self._draw_drawing_heading(rect, drawing_snapshot)
 
-        canvas = map_canvas(rect, padding=10, header_height=44, footer_height=20)
+        canvas = (drawing_geometry(rect).canvas if drawing_snapshot is not None else
+                  map_canvas(rect, padding=10, header_height=44, footer_height=20))
         canvas_rect = self._pygame_rect(canvas)
         old_clip = self.surface.get_clip()
-        self.surface.set_clip(canvas_rect)
+        self.surface.set_clip(old_clip.clip(canvas_rect))
         pygame.draw.rect(self.surface, (255, 255, 255), canvas_rect)
 
         pixels_per_unit = map_pixels_per_unit(canvas, safe_radius)
@@ -128,13 +145,20 @@ class UIRenderer:
                          (canvas.right, center[1]), 2)
         pygame.draw.line(self.surface, (111, 145, 178), (center[0], canvas.y),
                          (center[0], canvas.bottom), 2)
-        pygame.draw.circle(self.surface, (31, 63, 76), center, 6)
+        if drawing_snapshot is not None:
+            radius = max(2, round(drawing_snapshot.min_radius * pixels_per_unit))
+            pygame.draw.circle(self.surface, (250, 224, 222), center, radius)
+            pygame.draw.circle(self.surface, DRAWING_ERROR_COLOR, center, radius, 1)
+            self._draw_drawing_paths(canvas, pixels_per_unit, drawing_snapshot)
+        else:
+            pygame.draw.circle(self.surface, (31, 63, 76), center, 6)
 
         if tcp_position is not None:
             tcp_point = world_to_map((tcp_position[0], tcp_position[2]), canvas, pixels_per_unit)
             pygame.draw.circle(self.surface, (61, 94, 137), tcp_point, 4)
-            pygame.draw.line(self.surface, (61, 94, 137), center, tcp_point, 1)
-        if target_position is not None:
+            if drawing_snapshot is None:
+                pygame.draw.line(self.surface, (61, 94, 137), center, tcp_point, 1)
+        if target_position is not None and drawing_snapshot is None:
             target_point = world_to_map(
                 (target_position[0], target_position[2]), canvas, pixels_per_unit
             )
@@ -142,10 +166,61 @@ class UIRenderer:
             pygame.draw.circle(self.surface, (222, 119, 48), target_point, 2)
 
         self.surface.set_clip(old_clip)
+        if drawing_snapshot is not None:
+            self._draw_drawing_toolbar(rect, drawing_snapshot)
+            return pixels_per_unit
         self._text("Base", (rect.x + 12, rect.bottom - 17), self.font_small, (60, 81, 90))
         self._text("TCP", (rect.x + 66, rect.bottom - 17), self.font_small, (61, 94, 137))
         self._text("Target", (rect.x + 105, rect.bottom - 17), self.font_small, (183, 91, 35))
         return pixels_per_unit
+
+    def _draw_drawing_heading(self, rect, snapshot):
+        self._text('DRAWING · X–Z', (rect.x + 12, rect.y + 8), self.font_body, (25, 52, 62))
+        phase_rect = pygame.Rect(rect.x + rect.width // 2, rect.y + 5,
+                                 rect.width // 2 - 12, 22)
+        color = DRAWING_ERROR_COLOR if snapshot.error else (69, 88, 96)
+        self._draw_clipped_text(snapshot.phase.value, phase_rect, self.font_small, color, 'right')
+        self._text('Sketch', (rect.x + 12, rect.y + 26), self.font_small, SKETCH_COLOR)
+        self._text('Executed', (rect.x + 65, rect.y + 26), self.font_small, TRACE_COLOR)
+        self._text('TCP', (rect.x + 130, rect.y + 26), self.font_small, (61, 94, 137))
+        self._text('X right · Z up · model units', (rect.x + 165, rect.y + 26),
+                   self.font_small, (92, 111, 119))
+
+    def _draw_drawing_paths(self, canvas, scale, snapshot):
+        def paint(points, color, width):
+            pixels = [world_to_map(point, canvas, scale) for point in points]
+            if len(pixels) > 1:
+                pygame.draw.lines(self.surface, color, False, pixels, width)
+            elif pixels:
+                pygame.draw.circle(self.surface, color, pixels[0], 3)
+
+        paint(snapshot.preview, (246, 213, 185), 4)
+        paint(snapshot.stroke.points, SKETCH_COLOR, 2)
+        paint(tuple((x, z) for x, _, z in snapshot.trace), TRACE_COLOR, 3)
+        segment = snapshot.error_segment
+        if segment is not None and 0 <= segment < len(snapshot.stroke.points) - 1:
+            paint(snapshot.stroke.points[segment:segment + 2], DRAWING_ERROR_COLOR, 4)
+
+    def _draw_drawing_toolbar(self, rect, snapshot):
+        geometry = drawing_geometry(rect)
+        self._draw_button(self._pygame_rect(geometry.ok_button), 'OK', enabled=snapshot.can_submit)
+        self._draw_button(self._pygame_rect(geometry.clear_button), 'Xóa', enabled=snapshot.can_clear)
+        text_rect = pygame.Rect(rect.x + 10, geometry.ok_button.y,
+                                max(1, geometry.ok_button.x - rect.x - 18), 18)
+        if snapshot.phase == DrawingPhase.CHECKING:
+            label = f'Checking {snapshot.checked_points}/{snapshot.total_points}'
+            fraction = snapshot.checked_points / snapshot.total_points if snapshot.total_points else 0.
+        else:
+            label = ('Drag one stroke · SIM' if snapshot.phase in (DrawingPhase.EMPTY,
+                     DrawingPhase.SKETCHING, DrawingPhase.READY) else
+                     f'{snapshot.progress:.0%} · SIM ONLY')
+            fraction = snapshot.progress
+        self._draw_clipped_text(label, text_rect, self.font_small, (69, 88, 96), 'left')
+        bar = pygame.Rect(text_rect.x + 3, text_rect.bottom + 3, max(1, text_rect.width - 6), 4)
+        pygame.draw.rect(self.surface, (218, 226, 227), bar, border_radius=2)
+        fill = round(bar.width * max(0., min(1., fraction)))
+        if fill:
+            pygame.draw.rect(self.surface, TRACE_COLOR, (bar.x, bar.y, fill, bar.height), border_radius=2)
 
     def _draw_controls(
         self,
@@ -360,7 +435,7 @@ class UIRenderer:
 
     def _draw_clipped_text(self, text, rect, font, color, align="center"):
         previous_clip = self.surface.get_clip()
-        self.surface.set_clip(rect)
+        self.surface.set_clip(previous_clip.clip(rect))
         rendered = font.render(str(text), True, color)
         if align == "left":
             position = (rect.left + 3, rect.centery - rendered.get_height() // 2)
@@ -376,7 +451,7 @@ class UIRenderer:
 
     def _centered_text(self, text, rect, font, color):
         previous_clip = self.surface.get_clip()
-        self.surface.set_clip(rect)
+        self.surface.set_clip(previous_clip.clip(rect))
         rendered = font.render(str(text), True, color)
         self.surface.blit(rendered, rendered.get_rect(center=rect.center))
         self.surface.set_clip(previous_clip)
@@ -465,7 +540,9 @@ class UIRenderer:
         self._draw_button(
             geometry.connect_button,
             "DISCONNECT" if connected else "CONNECT",
-            enabled=connected or comm_bar.selected_port is not None,
+            enabled=connected or (comm_bar.selected_port is not None
+                                  and not comm_bar.connection_block_reason
+                                  and not comm_bar.disconnect_error),
             selected=connected,
             small=True,
         )

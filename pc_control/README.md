@@ -122,10 +122,43 @@ COMPLETED. Các lệnh drawing không đi qua `MotionLink.submit/flush` hoặc
 Nếu ngắt COM thất bại, không nhận nét; xem log và thử Disconnect lại. Bridge
 vẫn được cách ly trong khi trạng thái đóng cổng chưa xác định.
 
-Ngắt COM **không hủy lệnh robot thật đã nhận trước đó**. STOP trong phiên
-drawing dừng mô phỏng, không phải lệnh dừng khẩn cho STM32. Điều khiển robot
-thật cần yêu cầu, kiểm chứng và thiết kế riêng. Ngoài phiên drawing, các
-chức năng manual/Home và serial hiện có vẫn giữ hành vi của chúng.
+STOP dừng mô phỏng và bỏ mục tiêu chưa gửi. STM32 có thể chạy nốt lệnh đã
+nhận, kể cả khi ngắt COM. Nút STOP trên giao diện chỉ tác động lên PC.
+
+### Giới hạn cho lệnh Manual và Home
+
+[comm/motion_limits.py](comm/motion_limits.py) chứa các biên quan sát của lượt
+`manual_survey` ngày 26/11/2026. Mọi số đo tính bằng độ đầu ra của khớp, theo
+gốc `--home` tại tư thế tay vươn dài nhất. Bảng ghi khoảng Motor 3 theo từng
+dải Motor 2. PC kiểm tra cả điểm đầu, điểm đích và các tổ hợp trung gian mà
+các khớp có thể đi qua với tốc độ khác nhau. Mỗi lệnh phải nằm trong một vùng
+đã xác nhận trên cơ cấu và trong các biên quan sát tương ứng.
+
+Mặc định, Manual và Home chạy trên mô phỏng. COM vẫn mở được để xem log;
+PC chặn `$M` cho đến khi có `HARDWARE_CALIBRATION` và xác nhận tư thế khởi
+động. Phiên đo tay có dữ liệu AS5600 nhưng thiếu ánh xạ sang góc lệnh.
+
+Khai báo `HardwareCalibration` trong `comm/motion_limits.py` sau khi đã đo:
+
+- `home_command_deg` là ba góc lệnh `$M` tại tư thế đã đặt `--home`.
+- `sensor_to_command_sign` là ba dấu `+1` hoặc `-1`. Công thức là góc lệnh
+  bằng góc lệnh tại home cộng dấu nhân góc logger.
+- `verified_boxes_deg` chứa các vùng đã kiểm tra trên cơ cấu. Mỗi vùng gồm
+  ba cặp `(min, max)` theo thứ tự Motor 1, 2, 3, dùng độ theo hệ logger.
+  Xác nhận các tổ hợp trong mỗi vùng và chừa khoảng hở trước khi khai báo.
+
+Khi robot và STM32 đã ở cùng tư thế gốc lệnh `(0°, 0°, 0°)`, cờ dưới đây
+xác nhận tư thế đó cho lần kết nối đầu tiên của ứng dụng.
+
+```powershell
+python pc_control/main.py --confirm-hardware-zero
+```
+
+PC chờ `$D` đúng số lệnh và đúng góc đích trước khi gửi tiếp. Lỗi ghi, mất
+kết nối, lỗi STM32 hoặc quá hạn 30 giây sẽ khóa gửi. Sau khi ngắt kết nối,
+cần xác lập lại gốc vật lý và mở lại ứng dụng để xác nhận lần kết nối mới.
+`$D` phản hồi góc đích, nên PC theo dõi vị trí lệnh. Khi mất bước, trượt khớp
+hoặc STM32 reset, cần xác lập lại gốc trước khi tiếp tục.
 
 ## Kiểm tra phần mềm
 

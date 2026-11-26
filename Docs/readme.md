@@ -255,8 +255,15 @@ Stop/hoàn tất. Pha tiếp cận không sinh vệt. Bộ thực thi nét khôn
 
 Task 4 nối `main.SimulationSession` với bộ thu chuột và nút OK: kéo chỉ thu
 nét, OK chạy preflight theo batch rồi mới bắt đầu approach/drawing. Session
-giữ nét/preview/vệt và nhận mẫu FK từ controller mỗi frame; renderer đọc dữ
-liệu này ở Task 5. Toolbar/nét/vệt chưa được render trong Task 4.
+giữ nét/preview/vệt và nhận mẫu FK từ controller mỗi frame.
+
+Task 5 hiển thị canvas và nút OK/Xóa theo cùng `drawing_geometry` dùng cho
+input. Renderer nhận `DrawingRenderSnapshot` frozen từ session: nét yêu cầu
+màu cam, vệt TCP thực hiện màu xanh lục, TCP hiện tại xanh lam và đoạn lỗi
+màu đỏ; có phase và thanh tiến độ. Vệt 3D dùng các mẫu FK đã chạy, nâng riêng
+phần hiển thị 0,015 model unit để tránh trùng mặt đất. Helper khôi phục camera
+matrix/GL state sau vẽ, không thay đổi dữ liệu quỹ đạo. Panel điều khiển thu
+gọn khi cửa sổ 960x600 để giữ Stop trong vùng nhìn thấy.
 
 Phiên drawing bắt đầu trước mouse-down đầu được nhận khi controller rảnh.
 Session detach bridge để xóa pending target rồi gọi `CommBar.disconnect()`;
@@ -265,3 +272,6 @@ Connect bị khóa tới khi Xóa kết thúc phiên, kể cả sau Stop/lỗi/h
 Xóa không tự nối lại. Mất focus/Stop hủy preflight hoặc giữ pose/vệt cuối.
 Nét dở bị Stop/mất focus phải vẽ lại. Không dùng route click-to-motion cũ
 cho map; các helper IK click thuần còn giữ cho kiểm tra động học legacy.
+
+Xem [hướng dẫn vẽ mô phỏng](../pc_control/README.md) để chạy ứng dụng,
+vẽ lại/Xóa/OK/Stop, xử lý lỗi và hiểu ranh giới chỉ mô phỏng.

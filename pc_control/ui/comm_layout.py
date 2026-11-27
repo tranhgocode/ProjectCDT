@@ -8,6 +8,27 @@ import pygame
 CONNECTION_WIDTH = 264
 DROPDOWN_ITEM_HEIGHT = 20
 DROPDOWN_MAX_ITEMS = 6
+LOG_LINE_HEIGHT = 15
+LOG_PADDING = 3
+
+
+def log_visible_rows(area):
+    return max(1, (area.height - 2 * LOG_PADDING) // LOG_LINE_HEIGHT)
+
+
+def log_scrollbar(area, entry_count, scroll_offset):
+    """Return the track and thumb when the log has more than one page."""
+    rows = log_visible_rows(area)
+    max_offset = entry_count - rows
+    height = area.height - 2 * LOG_PADDING
+    if max_offset <= 0 or height < 2 or area.width < 14:
+        return None
+
+    track = pygame.Rect(area.right - 11, area.top + LOG_PADDING, 8, height)
+    thumb_height = min(height - 1, max(12, round(height * rows / entry_count)))
+    travel = height - thumb_height
+    thumb_y = track.top + round(travel * (max_offset - scroll_offset) / max_offset)
+    return track, pygame.Rect(track.left, thumb_y, track.width, thumb_height)
 
 
 @dataclass(frozen=True)

@@ -8,7 +8,10 @@ from OpenGL.GL import *
 from control_state import SIMULATION_CONFIG
 from drawing_state import DrawingPhase
 from ui.comm_bar import DEFAULT_BAUD
-from ui.comm_layout import DROPDOWN_ITEM_HEIGHT, DROPDOWN_MAX_ITEMS, dropdown_list_rect
+from ui.comm_layout import (
+    DROPDOWN_ITEM_HEIGHT, DROPDOWN_MAX_ITEMS, LOG_LINE_HEIGHT, LOG_PADDING,
+    dropdown_list_rect,
+)
 from ui.control_layout import calculate_control_geometry
 from ui.drawing_canvas import drawing_geometry
 from ui.layout import map_canvas, map_pixels_per_unit, world_to_map
@@ -559,15 +562,17 @@ class UIRenderer:
         log_rect = self._pygame_rect(geometry.log_area)
         pygame.draw.rect(self.surface, (255, 255, 255), log_rect, border_radius=3)
         pygame.draw.rect(self.surface, (208, 220, 221), log_rect, 1, border_radius=3)
+        entries, scrollbar = comm_bar.log_view()
         previous_clip = self.surface.get_clip()
-        self.surface.set_clip(log_rect.inflate(-4, -4))
-        line_height = self.font_small.get_linesize()
-        line_count = max(1, log_rect.height // line_height)
-        entries = list(comm_bar.log)
-        end = max(0, len(entries) - comm_bar.scroll_offset)
-        start = max(0, end - line_count)
-        y = log_rect.y + 3
-        for entry in entries[start:end]:
+        content = log_rect.inflate(-4, -4)
+        if scrollbar is not None:
+            track, thumb = scrollbar
+            content.width = max(0, track.left - content.left - 2)
+            pygame.draw.rect(self.surface, (230, 235, 237), track, border_radius=4)
+            pygame.draw.rect(self.surface, (100, 126, 136), thumb, border_radius=4)
+        self.surface.set_clip(previous_clip.clip(content))
+        y = log_rect.y + LOG_PADDING
+        for entry in entries:
             color = LOG_LINE_COLORS.get(entry.direction, (92, 111, 119))
             self._text(
                 f"{entry.timestamp}  {entry.direction:<4} {entry.text}",
@@ -575,7 +580,7 @@ class UIRenderer:
                 self.font_small,
                 color,
             )
-            y += line_height
+            y += LOG_LINE_HEIGHT
         self.surface.set_clip(previous_clip)
 
     def _draw_dropdown_list(self, comm_bar):

@@ -1,12 +1,13 @@
 """Headless-friendly state for the bottom serial connection and log bar.
 
 This bar owns port selection, the traffic log, scrolling and RobotSerial's
-connection lifecycle. A session can block Connect while drawing; failed
+connection lifecycle. A session can block Connect while drawing. Failed
 disconnects retain the resource so its state is not silently treated as closed.
 """
 
 from collections import deque
 from dataclasses import dataclass
+from threading import Lock
 import time
 
 import pygame
@@ -18,6 +19,8 @@ from ui.comm_layout import (
     DROPDOWN_ITEM_HEIGHT,
     calculate_comm_geometry,
     dropdown_list_rect,
+    log_scrollbar,
+    log_visible_rows,
 )
 
 
@@ -69,6 +72,8 @@ class CommBar:
         self.disconnect_error = None
         self.scroll_offset = 0
         self.log: deque[LogEntry] = deque(maxlen=LOG_CAPACITY)
+        self._log_lock = Lock()
+        self._scroll_grab = None
 
     @property
     def selected_port(self):
@@ -79,7 +84,10 @@ class CommBar:
         return self.ports[self.selected_index]
 
     def resize(self, bar_rect):
-        self.geometry = calculate_comm_geometry(bar_rect)
+        with self._log_lock:
+            self.geometry = calculate_comm_geometry(bar_rect)
+            self.scroll_offset = min(self.scroll_offset, self._max_scroll())
+            self._scroll_grab = None
         self.dropdown_open = False
 
     def refresh_ports(self):
@@ -91,23 +99,56 @@ class CommBar:
             self.selected_index = None
 
     def add_log(self, direction, text):
-        self.log.append(LogEntry(_timestamp(self.clock()), direction, str(text)))
-        self.scroll_offset = 0  # keep the newest line visible
+        with self._log_lock:
+            self.log.append(LogEntry(_timestamp(self.clock()), direction, str(text)))
+            if self.scroll_offset > 0:
+                self.scroll_offset = min(self.scroll_offset + 1, self._max_scroll())
 
     def clear(self):
-        self.log.clear()
-        self.scroll_offset = 0
+        with self._log_lock:
+            self.log.clear()
+            self.scroll_offset = 0
+            self._scroll_grab = None
 
     def scroll(self, lines):
-        """Positive lines reveal older entries; zero pins the newest line."""
-        newest_pinned = 0
-        oldest_visible = len(self.log)
-        self.scroll_offset = min(
-            max(newest_pinned, self.scroll_offset + int(lines)), oldest_visible
-        )
+        """Positive lines reveal older entries. Zero pins the newest line."""
+        with self._log_lock:
+            self.scroll_offset = min(max(0, self.scroll_offset + int(lines)), self._max_scroll())
+
+    def log_view(self):
+        """Snapshot the visible entries and matching scrollbar for the renderer."""
+        with self._log_lock:
+            area = self.geometry.log_area
+            end = len(self.log) - self.scroll_offset
+            start = max(0, end - log_visible_rows(area))
+            scrollbar = log_scrollbar(area, len(self.log), self.scroll_offset)
+            return tuple(self.log)[start:end], scrollbar
+
+    def _max_scroll(self):
+        return max(0, len(self.log) - log_visible_rows(self.geometry.log_area))
+
+    def _move_log_thumb(self, y, track, thumb):
+        travel = track.height - thumb.height
+        position = min(travel, max(0, y - self._scroll_grab - track.top))
+        self.scroll_offset = round(self._max_scroll() * (travel - position) / travel)
+
+    def _handle_log_drag(self, position, *, start=False):
+        with self._log_lock:
+            scrollbar = log_scrollbar(self.geometry.log_area, len(self.log), self.scroll_offset)
+            if scrollbar is None:
+                return
+            track, thumb = scrollbar
+            if start:
+                if not track.collidepoint(position):
+                    return
+                if thumb.collidepoint(position):
+                    self._scroll_grab = position[1] - thumb.top
+                    return
+                self._scroll_grab = thumb.height // 2
+            self._move_log_thumb(position[1], track, thumb)
 
     def connect(self):
-        """Open the selected port through RobotSerial; stay offline on error."""
+        """Open the selected port through RobotSerial. Stay offline on error."""
         if self.connection_block_reason or self.disconnect_error:
             self.add_log(INFO, self.connection_block_reason or self.disconnect_error)
             return False
@@ -137,7 +178,7 @@ class CommBar:
         return True
 
     def disconnect(self):
-        """Return success; on close failure retain the link for an explicit retry."""
+        """Return success. On close failure retain the link for an explicit retry."""
         if self.link is None:
             self.connected = False
             self.disconnect_error = None
@@ -156,27 +197,33 @@ class CommBar:
         return True
 
     def _log_tx(self, text):
-        """RobotSerial on_tx hook; called on the sender's thread."""
+        """RobotSerial on_tx hook, called on the sender's thread."""
         self.add_log(TX, text.rstrip("\n"))
 
     def _log_rx(self, text):
-        """RobotSerial on_rx hook; called from the reader thread.
-
-        deque.append and the scroll_offset int store are atomic under the
-        GIL, so no extra lock is needed; the UI snapshot-reads per frame.
-        """
+        """RobotSerial on_rx hook, called from the reader thread."""
         self.add_log(RX, text)
 
     def handle_event(self, event):
-        """Consume one event; return True when the comm bar handled it.
+        """Consume one event. Return True when the comm bar handled it.
 
-        Every MOUSEWHEEL event scrolls the log; the wheel has no other
+        Every MOUSEWHEEL event scrolls the log. The wheel has no other
         consumer in the window. Clicks inside the bar never fall through
         to the map.
         """
         if event.type == pygame.MOUSEWHEEL:
             self.scroll(int(event.y))
             return True
+        if event.type == pygame.WINDOWFOCUSLOST:
+            self._scroll_grab = None
+            return False
+        if self._scroll_grab is not None:
+            if event.type == pygame.MOUSEMOTION:
+                self._handle_log_drag(event.pos)
+                return True
+            if event.type == pygame.MOUSEBUTTONUP and event.button == 1:
+                self._scroll_grab = None
+                return True
         if event.type != pygame.MOUSEBUTTONDOWN or event.button != 1:
             return False
 
@@ -212,4 +259,5 @@ class CommBar:
             self.clear()
             return True
 
+        self._handle_log_drag(event.pos, start=True)
         return True

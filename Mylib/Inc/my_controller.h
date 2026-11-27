@@ -76,6 +76,9 @@ typedef struct {
     int32_t motor3_angle_cdeg;      /**< Góc mục tiêu motor3, centi-độ. */
 } MyController_ThreeMotorMoveCommand_t;
 
+/** @brief Copy the last completed command pose in centi-degrees. */
+void MyController_GetCommandPose(MyController_ThreeMotorMoveCommand_t *pose);
+
 /**
  * @brief  Ngữ cảnh lệnh chạy đồng thời ba motor.
  */

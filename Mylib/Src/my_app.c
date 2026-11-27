@@ -135,9 +135,13 @@ void my_app_process(void)
 #include "traj_runner.h"
 #include "my_queue.h"
 #include "protocol.h"
+#include "home_reference.h"
 #include <stdbool.h>
 #include <stdint.h>
 #include <string.h>
+
+/** @brief Maximum measured error from the last commanded pose to save Home. */
+#define MY_APP_HOME_POSITION_TOLERANCE_CDEG 100
 
 /* ============================================================================
  * Private typedef
@@ -161,6 +165,96 @@ static MyController_ThreeMotorMoveContext_t s_trap_context;
 /* Bộ đệm dùng chung cho các báo cáo kết quả. */
 static char     s_tx_buf[COMMAND_USB_TX_BUFFER_SIZE];
 static uint16_t s_tx_len;
+
+static void prv_SetMotionState(my_app_state_t state)
+{
+    s_app_state = state;
+    USB_RX_SetMotionBusy(state != MY_APP_STATE_IDLE);
+}
+
+static bool prv_HomeMatchesCommand(const HomeStore_Pose_t *pose)
+{
+    MyController_ThreeMotorMoveCommand_t command;
+    MyController_GetCommandPose(&command);
+    const int32_t target[] = {command.motor1_angle_cdeg, command.motor2_angle_cdeg,
+                              command.motor3_angle_cdeg};
+
+    for (uint8_t i = 0U; i < HOME_STORE_JOINT_COUNT; i++)
+    {
+        int32_t measured = pose->angle_cdeg[i];
+        if ((measured < -HOME_STORE_ANGLE_LIMIT_CDEG) ||
+            (measured > HOME_STORE_ANGLE_LIMIT_CDEG) ||
+            (measured < target[i] - MY_APP_HOME_POSITION_TOLERANCE_CDEG) ||
+            (measured > target[i] + MY_APP_HOME_POSITION_TOLERANCE_CDEG))
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+static const char *prv_SaveHome(uint32_t id, HomeStore_Pose_t *pose)
+{
+    switch (HomeReference_GetPose(pose))
+    {
+    case HOME_REFERENCE_OK:
+        break;
+    case HOME_REFERENCE_SENSOR:
+        return "SENSOR";
+    case HOME_REFERENCE_MOVING:
+        return "BUSY";
+    default:
+        return "REF_LOST";
+    }
+    if (!prv_HomeMatchesCommand(pose))
+    {
+        return "POSITION";
+    }
+    return HomeStore_Save(id, pose) ? NULL : "FLASH";
+}
+
+static bool prv_HandleHomeLine(const char *line, bool received_during_motion)
+{
+    if ((line[0] != '$') || (line[1] != 'H'))
+    {
+        return false;
+    }
+
+    Protocol_HomeRequest_t request;
+    if (Protocol_DecodeHomeLine(line, &request) != PROTO_OK)
+    {
+        Response_SendERR(request.seq, "FORMAT");
+        return true;
+    }
+    if (received_during_motion || (s_app_state != MY_APP_STATE_IDLE) ||
+        !MyQueue_IsEmpty())
+    {
+        Response_SendERR(request.seq, "BUSY");
+        return true;
+    }
+
+    uint32_t id = HomeReference_CalibrationId();
+    HomeStore_Pose_t pose;
+    const char *error;
+    if (request.read != 0U)
+    {
+        error = HomeStore_Load(id, &pose) ? NULL : "HOME_UNSET";
+    }
+    else
+    {
+        error = prv_SaveHome(id, &pose);
+    }
+    if (error != NULL)
+    {
+        Response_SendERR(request.seq, error);
+        return true;
+    }
+
+    RobotCommand reply = {request.seq, pose.angle_cdeg[0], pose.angle_cdeg[1],
+                          pose.angle_cdeg[2]};
+    Response_SendDONE(&reply);
+    return true;
+}
 
 /* ============================================================================
  * Private helpers — string builder wrappers
@@ -249,12 +343,18 @@ static void my_app_process_idle(void)
 {
     char     line[COMMAND_USB_RX_BUFFER_SIZE];
     uint16_t len;
+    bool received_during_motion;
     MyController_ThreeMotorMoveCommand_t three_cmd = {0};
 
-    while (USB_RX_GetLine(line, sizeof(line)) != 0)
+    while (USB_RX_GetLineWithMotionState(line, sizeof(line),
+                                        &received_during_motion) != 0)
     {
         len = (uint16_t)strlen(line);
         if (len == 0U) { continue; }
+        if (prv_HandleHomeLine(line, received_during_motion))
+        {
+            continue;
+        }
 
         /* STOP (legacy) */
         if (Command_IsStopCommand((const uint8_t *)line, len))
@@ -272,8 +372,8 @@ static void my_app_process_idle(void)
                 continue;
             }
             Command_UsbSendText("go_ok\r\n");
+            prv_SetMotionState(MY_APP_STATE_TRAJ_RUNNING);
             MyRunner_Start();
-            s_app_state = MY_APP_STATE_TRAJ_RUNNING;
             return;
         }
 
@@ -291,12 +391,13 @@ static void my_app_process_idle(void)
         if ((line[0] != '$') &&
             Command_ParseThreeMotorCommand((const uint8_t *)line, len, &three_cmd))
         {
+            prv_SetMotionState(MY_APP_STATE_TRAP_RUNNING);
             if (MyController_StartTrapMove(&three_cmd, &s_trap_context) != MY_CONTROLLER_OK)
             {
+                prv_SetMotionState(MY_APP_STATE_IDLE);
                 Command_UsbSendText("ERR: trap start failed\r\n");
                 continue;
             }
-            s_app_state = MY_APP_STATE_TRAP_RUNNING;
             return;
         }
 
@@ -313,11 +414,12 @@ static void my_app_process_traj(void)
 
     if (USB_RX_GetLine(line, sizeof(line)) != 0)
     {
+        (void)prv_HandleHomeLine(line, true);
         len = (uint16_t)strlen(line);
         if (Command_IsStopCommand((const uint8_t *)line, len))
         {
             MyRunner_Stop();
-            s_app_state = MY_APP_STATE_IDLE;
+            prv_SetMotionState(MY_APP_STATE_IDLE);
             return;
         }
     }
@@ -326,7 +428,7 @@ static void my_app_process_traj(void)
 
     if (!MyRunner_IsActive())
     {
-        s_app_state = MY_APP_STATE_IDLE;
+        prv_SetMotionState(MY_APP_STATE_IDLE);
     }
 }
 
@@ -341,15 +443,19 @@ static void my_app_process_trap(void)
     /* Cho phép STOP trong khi chạy. */
     if (USB_RX_GetLine(line, sizeof(line)) != 0)
     {
+        bool handled_home = prv_HandleHomeLine(line, true);
         len = (uint16_t)strlen(line);
         if (Command_IsStopCommand((const uint8_t *)line, len))
         {
             MyController_AbortTrap();
             Command_UsbSendText("trap_aborted\r\n");
-            s_app_state = MY_APP_STATE_IDLE;
+            prv_SetMotionState(MY_APP_STATE_IDLE);
             return;
         }
-        Command_UsbSendText("ERR: busy, trap running\r\n");
+        if (!handled_home)
+        {
+            Command_UsbSendText("ERR: busy, trap running\r\n");
+        }
     }
 
     MyController_TrapProcess();
@@ -361,7 +467,7 @@ static void my_app_process_trap(void)
     if (status != MY_CONTROLLER_OK)
     {
         Command_UsbSendText("ERR: trap finish failed\r\n");
-        s_app_state = MY_APP_STATE_IDLE;
+        prv_SetMotionState(MY_APP_STATE_IDLE);
         return;
     }
 
@@ -369,7 +475,7 @@ static void my_app_process_trap(void)
     if (status != MY_CONTROLLER_OK)
     {
         Command_UsbSendText("ERR: sensor read failed\r\n");
-        s_app_state = MY_APP_STATE_IDLE;
+        prv_SetMotionState(MY_APP_STATE_IDLE);
         return;
     }
 
@@ -394,7 +500,7 @@ static void my_app_process_trap(void)
     s_flush();
 
     (void)MyController_ResetThreeSensorZero();
-    s_app_state = MY_APP_STATE_IDLE;
+    prv_SetMotionState(MY_APP_STATE_IDLE);
 }
 
 /* ============================================================================
@@ -405,13 +511,17 @@ void my_app_init(void)
 {
     MyController_Status_t status;
 
-    s_app_state        = MY_APP_STATE_IDLE;
+    prv_SetMotionState(MY_APP_STATE_IDLE);
     s_controller_ready = false;
     s_error_reported   = false;
 
     MyRunner_Init();
 
     status = MyController_Init();
+    if ((status == MY_CONTROLLER_OK) || (status == MY_CONTROLLER_ERR_SENSOR))
+    {
+        HomeReference_Init();
+    }
     if (status == MY_CONTROLLER_ERR_SENSOR)
     {
         s_controller_ready = true; /* Motor OK, sensor lỗi — vẫn chạy traj. */
@@ -428,6 +538,7 @@ void my_app_init(void)
 
 void my_app_process(void)
 {
+    HomeReference_Poll();
     if (!Command_UsbIsReady()) { return; }
 
     if (!s_controller_ready)

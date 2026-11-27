@@ -56,6 +56,13 @@ void USB_RX_PushBytes(uint8_t *data, uint32_t len);
  */
 int USB_RX_GetLine(char *line, uint16_t max_len);
 
+/** @brief Mark motion state for bytes received by the USB ISR. */
+void USB_RX_SetMotionBusy(bool busy);
+
+/** @brief Dequeue a line and report if any of its bytes arrived during motion. */
+int USB_RX_GetLineWithMotionState(char *line, uint16_t max_len,
+                                 bool *received_during_motion);
+
 bool Command_IsZeroCommand(const uint8_t *buffer, uint16_t length);
 bool Command_IsGoCommand(const uint8_t *buffer, uint16_t length);
 bool Command_IsStopCommand(const uint8_t *buffer, uint16_t length);

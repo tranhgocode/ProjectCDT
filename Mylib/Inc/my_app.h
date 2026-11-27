@@ -35,6 +35,20 @@ _Static_assert((MY_APP_SENSOR_MONITOR_ONLY == MY_APP_MODULE_DISABLED) ||
 /** @brief Chu kỳ mục tiêu gửi ba góc AS5600 qua USB CDC, mili giây. */
 #define MY_APP_SENSOR_MONITOR_PERIOD_MS         50U
 
+/* 0 disables measured Set Home until the AS5600-to-command sign is verified.
+ * Increment the revision whenever the fixed command zero, signs, or gearing
+ * change so a Home saved in the old coordinate system cannot be recalled. */
+#ifndef MY_APP_HOME_SENSOR1_SIGN
+#define MY_APP_HOME_SENSOR1_SIGN                0
+#endif
+#ifndef MY_APP_HOME_SENSOR2_SIGN
+#define MY_APP_HOME_SENSOR2_SIGN                0
+#endif
+#ifndef MY_APP_HOME_SENSOR3_SIGN
+#define MY_APP_HOME_SENSOR3_SIGN                0
+#endif
+#define MY_APP_HOME_CALIBRATION_REVISION        1U
+
 /** @brief Chỉ dùng đơn vị thô của AS5600; bỏ qua chuyển đổi float độ/radian. */
 #define MY_APP_AS5600_FLOAT_UNITS               MY_APP_MODULE_DISABLED
 

@@ -107,9 +107,23 @@ void Command_AppendAngleDeg(int32_t angle_cdeg, char *buffer,
  * volatile ensures the compiler does not cache either index across calls.
  */
 
+#define USB_RX_FLAG_MOTION  0x01U
+#define USB_RX_FLAG_DROPPED 0x02U
+
 static uint8_t           s_rx_ring[USB_RX_LINE_BUFFER_SIZE];
+static uint8_t           s_rx_flags[USB_RX_LINE_BUFFER_SIZE];
+static volatile bool     s_usb_motion_busy;
+/* ISR-owned, stays set until a delimiter has been stored with the flag. */
+static bool              s_rx_dropped;
+/* Consumer-owned, set after freeing a full ring without a delimiter. */
+static bool              s_rx_discard_line;
 static volatile uint16_t s_rx_head = 0U;
 static volatile uint16_t s_rx_tail = 0U;
+
+void USB_RX_SetMotionBusy(bool busy)
+{
+    s_usb_motion_busy = busy;
+}
 
 void USB_RX_PushBytes(uint8_t *data, uint32_t len)
 {
@@ -124,18 +138,35 @@ void USB_RX_PushBytes(uint8_t *data, uint32_t len)
         if (next != s_rx_head)
         {
             s_rx_ring[s_rx_tail] = data[i];
+            s_rx_flags[s_rx_tail] = (s_usb_motion_busy ? USB_RX_FLAG_MOTION : 0U) |
+                                    (s_rx_dropped ? USB_RX_FLAG_DROPPED : 0U);
             s_rx_tail = next;
+            if (data[i] == (uint8_t)'\n')
+            {
+                s_rx_dropped = false;
+            }
         }
-        /* else: buffer full — byte dropped */
+        else
+        {
+            s_rx_dropped = true;
+        }
     }
 }
 
 int USB_RX_GetLine(char *line, uint16_t max_len)
 {
+    return USB_RX_GetLineWithMotionState(line, max_len, NULL);
+}
+
+int USB_RX_GetLineWithMotionState(char *line, uint16_t max_len,
+                                 bool *received_during_motion)
+{
     uint16_t tail;
     uint16_t pos;
     uint16_t out;
     uint16_t i;
+    uint8_t flags;
+    bool overflow;
 
     if ((line == NULL) || (max_len < 2U)) { return 0; }
 
@@ -150,23 +181,49 @@ int USB_RX_GetLine(char *line, uint16_t max_len)
             /* Copy bytes from head to pos, strip '\r'. */
             out = 0U;
             i   = s_rx_head;
+            flags = s_rx_flags[pos];
+            overflow = s_rx_discard_line;
             while (i != pos)
             {
                 char c = (char)s_rx_ring[i];
-                if ((c != '\r') && (out < (uint16_t)(max_len - 1U)))
+                uint16_t next_i = (uint16_t)((i + 1U) % USB_RX_LINE_BUFFER_SIZE);
+                flags |= s_rx_flags[i];
+                if ((c == '\r') && (next_i == pos))
+                {
+                    /* Optional CR before the line delimiter. */
+                }
+                else if ((c != '\r') && (c != '\0') &&
+                         (out < (uint16_t)(max_len - 1U)))
                 {
                     line[out] = c;
                     out++;
                 }
-                i = (uint16_t)((i + 1U) % USB_RX_LINE_BUFFER_SIZE);
+                else
+                {
+                    overflow = true;
+                }
+                i = next_i;
             }
-            line[out] = '\0';
+            line[(overflow || (flags & USB_RX_FLAG_DROPPED)) ? 0U : out] = '\0';
+            if (received_during_motion != NULL)
+            {
+                *received_during_motion = (flags & USB_RX_FLAG_MOTION) != 0U;
+            }
 
             /* Advance head past the '\n'. */
             s_rx_head = (uint16_t)((pos + 1U) % USB_RX_LINE_BUFFER_SIZE);
+            s_rx_discard_line = false;
             return 1;
         }
         pos = (uint16_t)((pos + 1U) % USB_RX_LINE_BUFFER_SIZE);
+    }
+
+    if (s_rx_discard_line ||
+        ((uint16_t)((tail + 1U) % USB_RX_LINE_BUFFER_SIZE) == s_rx_head))
+    {
+        /* Free space for the next delimiter without dispatching a fragment. */
+        s_rx_discard_line = true;
+        s_rx_head = tail;
     }
 
     return 0;
@@ -205,12 +262,14 @@ void Command_UsbSendBuffer(uint8_t *buf, uint16_t length)
 
 /** @brief Thời gian chờ TX rảnh tối đa trước mỗi response, mili giây. */
 #define RESPONSE_TX_READY_TIMEOUT_MS  5U
+/* CDC retains the pointer until TX completes. Only the main loop uses it. */
+static char s_response_buffer[COMMAND_USB_TX_BUFFER_SIZE];
 
 /**
  * @brief  Chờ ngắn cho TX rảnh để hai response liên tiếp không bị rớt.
  * @note   USB FS gửi vài byte trong < 1ms, nên timeout 5ms là dư.
  */
-static void response_wait_tx_ready(void)
+static bool prv_ResponseReady(void)
 {
     uint32_t start_ms = HAL_GetTick();
     while ((Command_UsbIsReady() == false) &&
@@ -218,59 +277,68 @@ static void response_wait_tx_ready(void)
     {
         /* spin ngắn, có giới hạn */
     }
+    return Command_UsbIsReady();
 }
 
 void Response_SendACK(uint8_t seq)
 {
-    char     buf[COMMAND_USB_TX_BUFFER_SIZE];
+    char *buf = s_response_buffer;
+    const uint16_t size = sizeof(s_response_buffer);
     uint16_t idx = 0U;
 
+    if (!prv_ResponseReady())
+    {
+        return;
+    }
     buf[0] = '\0';
-    Command_AppendText(buf, sizeof(buf), &idx, "$A,");
-    Command_AppendUnsigned(buf, sizeof(buf), &idx, (uint32_t)seq);
-    Command_AppendChar(buf, sizeof(buf), &idx, '\n');
-
-    response_wait_tx_ready();
+    Command_AppendText(buf, size, &idx, "$A,");
+    Command_AppendUnsigned(buf, size, &idx, (uint32_t)seq);
+    Command_AppendChar(buf, size, &idx, '\n');
     Command_UsbSendBuffer((uint8_t *)buf, idx);
 }
 
 void Response_SendDONE(const RobotCommand *cmd)
 {
-    char     buf[COMMAND_USB_TX_BUFFER_SIZE];
+    char *buf = s_response_buffer;
+    const uint16_t size = sizeof(s_response_buffer);
     uint16_t idx = 0U;
 
-    if (cmd == NULL) { return; }
+    if ((cmd == NULL) || !prv_ResponseReady())
+    {
+        return;
+    }
 
     /* DONE echo lại đúng giá trị x100 thô, KHÔNG đổi sang độ thập phân. */
     buf[0] = '\0';
-    Command_AppendText(buf, sizeof(buf), &idx, "$D,");
-    Command_AppendUnsigned(buf, sizeof(buf), &idx, (uint32_t)cmd->seq);
-    Command_AppendChar(buf, sizeof(buf), &idx, ',');
-    Command_AppendSigned(buf, sizeof(buf), &idx, cmd->angle1_x100);
-    Command_AppendChar(buf, sizeof(buf), &idx, ',');
-    Command_AppendSigned(buf, sizeof(buf), &idx, cmd->angle2_x100);
-    Command_AppendChar(buf, sizeof(buf), &idx, ',');
-    Command_AppendSigned(buf, sizeof(buf), &idx, cmd->angle3_x100);
-    Command_AppendChar(buf, sizeof(buf), &idx, '\n');
-
-    response_wait_tx_ready();
+    Command_AppendText(buf, size, &idx, "$D,");
+    Command_AppendUnsigned(buf, size, &idx, (uint32_t)cmd->seq);
+    Command_AppendChar(buf, size, &idx, ',');
+    Command_AppendSigned(buf, size, &idx, cmd->angle1_x100);
+    Command_AppendChar(buf, size, &idx, ',');
+    Command_AppendSigned(buf, size, &idx, cmd->angle2_x100);
+    Command_AppendChar(buf, size, &idx, ',');
+    Command_AppendSigned(buf, size, &idx, cmd->angle3_x100);
+    Command_AppendChar(buf, size, &idx, '\n');
     Command_UsbSendBuffer((uint8_t *)buf, idx);
 }
 
 void Response_SendERR(uint8_t seq, const char *err_code)
 {
-    char     buf[COMMAND_USB_TX_BUFFER_SIZE];
+    char *buf = s_response_buffer;
+    const uint16_t size = sizeof(s_response_buffer);
     uint16_t idx = 0U;
 
+    if (!prv_ResponseReady())
+    {
+        return;
+    }
     buf[0] = '\0';
-    Command_AppendText(buf, sizeof(buf), &idx, "$E,");
-    Command_AppendUnsigned(buf, sizeof(buf), &idx, (uint32_t)seq);
-    Command_AppendChar(buf, sizeof(buf), &idx, ',');
-    Command_AppendText(buf, sizeof(buf), &idx,
+    Command_AppendText(buf, size, &idx, "$E,");
+    Command_AppendUnsigned(buf, size, &idx, (uint32_t)seq);
+    Command_AppendChar(buf, size, &idx, ',');
+    Command_AppendText(buf, size, &idx,
                        (err_code != NULL) ? err_code : "UNKNOWN");
-    Command_AppendChar(buf, sizeof(buf), &idx, '\n');
-
-    response_wait_tx_ready();
+    Command_AppendChar(buf, size, &idx, '\n');
     Command_UsbSendBuffer((uint8_t *)buf, idx);
 }
 

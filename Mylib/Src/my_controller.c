@@ -1549,6 +1549,16 @@ void MyController_AbortTrap(void)
     s_trap_active = false;
 }
 
+void MyController_GetCommandPose(MyController_ThreeMotorMoveCommand_t *pose)
+{
+    if (pose != NULL)
+    {
+        pose->motor1_angle_cdeg = s_motor1_current_cdeg;
+        pose->motor2_angle_cdeg = s_motor2_current_cdeg;
+        pose->motor3_angle_cdeg = s_motor3_current_cdeg;
+    }
+}
+
 /**
  * @brief  Hoàn tất lệnh hình thang và cập nhật vị trí phần mềm mới.
  */

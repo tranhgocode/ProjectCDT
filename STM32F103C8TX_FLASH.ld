@@ -45,8 +45,14 @@ _Min_Stack_Size = 0x400; /* required amount of stack */
 MEMORY
 {
   RAM    (xrw)    : ORIGIN = 0x20000000,   LENGTH = 20K
-  FLASH    (rx)    : ORIGIN = 0x8000000,   LENGTH = 64K
+  FLASH    (rx)    : ORIGIN = 0x08000000,  LENGTH = 62K
+  HOME_A   (r)     : ORIGIN = 0x0800F800,  LENGTH = 1K
+  HOME_B   (r)     : ORIGIN = 0x0800FC00,  LENGTH = 1K
 }
+
+/* Reserved pages without loadable sections so the application image skips them. */
+__home_flash_a__ = ORIGIN(HOME_A);
+__home_flash_b__ = ORIGIN(HOME_B);
 
 /* Sections */
 SECTIONS

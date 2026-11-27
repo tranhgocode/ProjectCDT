@@ -26,11 +26,21 @@ typedef enum
     PROTO_ERR_UNKNOWN_TYPE
 } ProtocolStatus;
 
+typedef struct
+{
+    uint8_t seq;     /**< Sequence echoed by the response. */
+    uint8_t read;    /**< 1 for GET and 0 for SET. */
+} Protocol_HomeRequest_t;
+
 /**
  * Decode một dòng text thành RobotCommand.
  * Format: $M,<seq>,<angle1_x100>,<angle2_x100>,<angle3_x100>
  * Góc hợp lệ: -18000 <= angle_x100 <= 18000
  */
 ProtocolStatus Protocol_DecodeMoveLine(const char *line, RobotCommand *cmd);
+
+/** @brief Decode exactly $H,<seq> or $H,<seq>,GET. */
+ProtocolStatus Protocol_DecodeHomeLine(const char *line,
+                                       Protocol_HomeRequest_t *request);
 
 #endif /* INC_PROTOCOL_H_ */

@@ -7,6 +7,7 @@
 
 #include "protocol.h"
 #include <stdlib.h>
+#include <string.h>
 
 #define ANGLE_MIN (-18000L)
 #define ANGLE_MAX  18000L
@@ -82,4 +83,45 @@ ProtocolStatus Protocol_DecodeMoveLine(const char *line, RobotCommand *cmd)
     cmd->angle3_x100 = (int32_t)a3;
 
     return PROTO_OK;
+}
+
+ProtocolStatus Protocol_DecodeHomeLine(const char *line,
+                                       Protocol_HomeRequest_t *request)
+{
+    long seq;
+    const char *end;
+    const char *field;
+
+    if (request == NULL)
+    {
+        return PROTO_ERR_FORMAT;
+    }
+    request->seq = 0U;
+    request->read = 0U;
+    if ((line == NULL) || (strncmp(line, "$H,", 3U) != 0))
+    {
+        return PROTO_ERR_FORMAT;
+    }
+
+    field = &line[3];
+    if ((*field < '0') || (*field > '9') ||
+        (parse_field(field, &seq, &end) != 0) || (seq > 255L))
+    {
+        return PROTO_ERR_FORMAT;
+    }
+    request->seq = (uint8_t)seq;
+    if (strncmp(end, ",GET", 4U) == 0)
+    {
+        request->read = 1U;
+        end += 4;
+    }
+    if (*end == '\r')
+    {
+        end++;
+    }
+    if (*end == '\n')
+    {
+        end++;
+    }
+    return (*end == '\0') ? PROTO_OK : PROTO_ERR_FORMAT;
 }

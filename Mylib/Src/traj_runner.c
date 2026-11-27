@@ -10,6 +10,7 @@
 #include "my_controller.h"
 #include "my_app.h"
 #include "command.h"
+#include "home_reference.h"
 #include "iwdg.h"
 #include <stdbool.h>
 #include <stdint.h>
@@ -229,8 +230,10 @@ bool Motion_GotoAngles(const RobotCommand *cmd)
     move_cmd.motor2_angle_cdeg = cmd->angle2_x100;
     move_cmd.motor3_angle_cdeg = cmd->angle3_x100;
 
+    USB_RX_SetMotionBusy(true);
     if (MyController_StartTrapMove(&move_cmd, &move_ctx) != MY_CONTROLLER_OK)
     {
+        USB_RX_SetMotionBusy(false);
         return false;
     }
 
@@ -246,13 +249,14 @@ bool Motion_GotoAngles(const RobotCommand *cmd)
     while (!MyController_IsTrapMoveDone())
     {
         MyController_TrapProcess();
+        HomeReference_Poll();
         HAL_IWDG_Refresh(&hiwdg);
     }
 
     /* Cập nhật vị trí phần mềm về góc đích cho lệnh kế tiếp. */
-    (void)MyController_FinishTrapMove(&move_ctx);
-
-    return true;
+    bool finished = MyController_FinishTrapMove(&move_ctx) == MY_CONTROLLER_OK;
+    USB_RX_SetMotionBusy(false);
+    return finished;
 }
 
 void MotionTask_Run(void)

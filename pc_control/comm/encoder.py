@@ -28,6 +28,12 @@ def encode_move(seq: int, angles_rad) -> str:
     return f"$M,{s},{a1},{a2},{a3}\n"
 
 
+def encode_home(seq: int, *, save: bool) -> str:
+    """Encode a Set Home request or a read-only Home query."""
+    suffix = "" if save else ",GET"
+    return f"$H,{int(seq) & 0xFF}{suffix}\n"
+
+
 def decode_response(line: str) -> dict | None:
     """
     Parse một dòng phản hồi từ STM32.

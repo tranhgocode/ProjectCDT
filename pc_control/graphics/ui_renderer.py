@@ -256,7 +256,8 @@ class UIRenderer:
         focused_joint = getattr(control_panel, "focused_joint", None)
         numeric_buffer = getattr(control_panel, "numeric_buffer", "")
         manual_enabled = motion_source in (None, "manual")
-        home_enabled = motion_source is None
+        home_enabled = motion_source is None and getattr(control_panel, "go_home_enabled", True)
+        set_home_enabled = motion_source is None and getattr(control_panel, "set_home_enabled", False)
 
         pygame.draw.rect(self.surface, (244, 247, 247), self._pygame_rect(rect))
         pygame.draw.rect(self.surface, (208, 220, 221), self._pygame_rect(rect), 1)
@@ -382,7 +383,12 @@ class UIRenderer:
         )
         self._draw_button(geometry.stop_button, "STOP", kind="stop")
         self._draw_button(
-            geometry.home_button, "HOME · SIM", enabled=home_enabled
+            geometry.home_button,
+            "GO HOME" if getattr(control_panel, "hardware_connected", False) else "HOME · SIM",
+            enabled=home_enabled, small=True,
+        )
+        self._draw_button(
+            geometry.set_home_button, "SET HOME", enabled=set_home_enabled, small=True,
         )
 
     def _draw_slider(self, rect, value, minimum, maximum, active, enabled):

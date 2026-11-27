@@ -101,6 +101,10 @@ class HardwareMotionGuard:
     def waiting(self):
         return self._move is not None
 
+    @property
+    def ready(self):
+        return self._position is not None and not self.waiting
+
     def reset(self, connected):
         self._position = None
         self._move = None
@@ -113,7 +117,7 @@ class HardwareMotionGuard:
         if error is None and not self._confirm_zero:
             error = "Confirm the physical startup pose before sending commands."
         if error is not None:
-            self._lock_motion(error)
+            self.invalidate_position(error)
         else:
             self._position = zero
         # Startup confirmation applies to the first connection only.
@@ -123,50 +127,55 @@ class HardwareMotionGuard:
         if self._position is None:
             return
         if not link.is_open():
-            self._lock_motion("Serial connection lost. Re-establish the physical zero.")
+            self.invalidate_position("Serial connection lost. Re-establish the physical zero.")
             return
         if not self.waiting:
             return
 
         seq, target, deadline = self._move
         if now >= deadline:
-            self._lock_motion("STM32 completion timed out. Re-establish the physical zero.")
+            self.invalidate_position("STM32 completion timed out. Re-establish the physical zero.")
             return
         result = link.take_result(seq)
         if result is None:
             return
         if (result.get("type") != "DONE" or result.get("seq") != seq
                 or tuple(result.get("angles_centideg", ())) != target):
-            self._lock_motion("STM32 did not confirm the target. Re-establish the physical zero.")
+            self.invalidate_position("STM32 did not confirm the target. Re-establish the physical zero.")
             return
         # DONE echoes the command. It advances the commanded position, not an
         # encoder measurement. Step loss or an STM32 reset requires a new zero.
         self._position = target
         self._move = None
 
-    def send(self, link, angles_rad, now):
-        if self._position is None or self.waiting:
-            return False
+    def target_error(self, angles_rad):
+        """Check an absolute target from the last confirmed command pose."""
+        if not self.ready:
+            return "The current robot position is not confirmed."
         if (angles_rad.shape != (3,)
                 or any(not math.isfinite(a) or abs(a) > math.pi for a in angles_rad)):
-            self.error = "Hardware motion blocked: invalid $M target angles."
-            return False
+            return "Invalid $M target angles."
+        return motion_limit_error(self._position, move_angles_centideg(angles_rad), self.calibration)
 
-        target = move_angles_centideg(angles_rad)
-        error = motion_limit_error(self._position, target, self.calibration)
+    def send(self, link, angles_rad, now):
+        if not self.ready:
+            return False
+        error = self.target_error(angles_rad)
         if error is not None:
             self.error = f"Hardware motion blocked: {error}"
             return False
+        target = move_angles_centideg(angles_rad)
         try:
             seq = link.send_angles(angles_rad)
         except OSError as error:
-            self._lock_motion(f"Serial write failed ({error}). Re-establish the physical zero.")
+            self.invalidate_position(f"Serial write failed ({error}). Re-establish the physical zero.")
             return False
         self._move = (seq, target, now + DONE_TIMEOUT_SECONDS)
         self.error = None
         return True
 
-    def _lock_motion(self, reason):
+    def invalidate_position(self, reason):
+        """Block motion until the robot has been referenced again."""
         self._position = None
         self._move = None
         self.error = f"Hardware motion blocked: {reason}"

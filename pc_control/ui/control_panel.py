@@ -36,6 +36,9 @@ class ControlPanel:
         self.step_degrees = config.manual_step_degrees[0]
         self.speed_degrees_per_second = config.max_speed_degrees_per_second
         self.error = None
+        self.hardware_connected = False
+        self.go_home_enabled = True
+        self.set_home_enabled = False
 
     def resize(self, panel_rect):
         self.cancel_interaction()
@@ -88,6 +91,9 @@ class ControlPanel:
             if source is not None:
                 return self._error("Stop the current motion before Home.")
             return PanelEventResult((PanelAction("home"),))
+        if geometry.set_home_button.collidepoint(point):
+            self.cancel_interaction()
+            return PanelEventResult((PanelAction("set_home"),))
 
         for index, rect in enumerate(geometry.numeric_fields):
             if rect.collidepoint(point):

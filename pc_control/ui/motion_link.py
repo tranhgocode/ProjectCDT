@@ -35,6 +35,21 @@ class MotionLink:
     def error(self):
         return self.guard.error if self.guard is not None else None
 
+    @property
+    def ready_for_home(self):
+        return (self.connected and self._pending is None and self.guard is not None
+                and self.guard.ready)
+
+    def home_move_error(self, motor_angles):
+        if not self.ready_for_home:
+            return "Go Home requires a calibrated robot at rest."
+        return self.guard.target_error(motor_angles)
+
+    def invalidate_position(self, reason):
+        self.cancel_pending()
+        if self.guard is not None:
+            self.guard.invalidate_position(reason)
+
     def cancel_pending(self):
         """Drop the unsent target. Return whether STM32 may still be moving."""
         self._pending = None

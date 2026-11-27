@@ -2,7 +2,7 @@ import threading
 import time
 import serial
 
-from .encoder import encode_move, decode_response
+from .encoder import encode_move, encode_home, decode_response
 
 
 class RobotSerial:
@@ -85,9 +85,16 @@ class RobotSerial:
 
         Trả về seq number để dùng với wait_done(). Không chờ phản hồi.
         """
+        return self._send_request(lambda seq: encode_move(seq, angles_rad))
+
+    def request_home(self, *, save: bool) -> int:
+        """Request Set Home or GET, using the same sequence space as $M."""
+        return self._send_request(lambda seq: encode_home(seq, save=save))
+
+    def _send_request(self, encode) -> int:
         with self._lock:
             seq = self._seq
-            line = encode_move(seq, angles_rad)
+            line = encode(seq)
             self._seq = (self._seq + 1) & 0xFF
             event = threading.Event()
             self._pending[seq] = event
@@ -101,6 +108,12 @@ class RobotSerial:
                 self._results.pop(seq, None)
             raise
         return seq
+
+    def discard_result(self, seq: int) -> None:
+        """Stop waiting for a timed-out or abandoned request."""
+        with self._lock:
+            self._pending.pop(seq, None)
+            self._results.pop(seq, None)
 
     def take_result(self, seq: int) -> dict | None:
         """Consume a completed $D or $E without blocking the UI."""

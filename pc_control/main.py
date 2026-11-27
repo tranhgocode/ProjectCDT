@@ -5,6 +5,7 @@ import numpy as np
 import pygame
 from OpenGL.GL import *
 
+from comm.hardware_home import HardwareHome
 from comm.motion_limits import HARDWARE_CALIBRATION, HardwareMotionGuard
 from core.camera import Camera
 from core.scene import Scene
@@ -93,6 +94,7 @@ class SimulationSession:
         self.comm_bar = CommBar(comm_rect) if comm_rect is not None else None
         self.motion_link = MotionLink(guard=HardwareMotionGuard(
             HARDWARE_CALIBRATION, confirm_zero=confirm_hardware_zero))
+        self.hardware_home = HardwareHome()
         self._reported_motion_error = None
         self.drawing_state = DrawingState()
         self.drawing_canvas = DrawingCanvas(SAFE_TARGET_RADIUS, DrawingConfig())
@@ -160,6 +162,30 @@ class SimulationSession:
             self.comm_bar.connection_block_reason = (
                 DRAWING_CONNECT_BLOCK if self.drawing_session_active else None)
 
+    def _sync_hardware_link(self):
+        link = None
+        if self.comm_bar is not None and not self._serial_isolated:
+            link = self.comm_bar.link
+        self.motion_link.attach(link)
+        self.hardware_home.attach(link)
+        self.hardware_home.poll()
+
+    def _update_home_controls(self):
+        connected = self.motion_link.connected
+        ready = self.motion_link.ready_for_home and not self.hardware_home.waiting
+        self.control_panel.hardware_connected = connected
+        self.control_panel.set_home_enabled = ready
+        self.control_panel.go_home_enabled = not connected or (ready and self.hardware_home.pose is not None)
+
+    def _report_home_notice(self):
+        notice = self.hardware_home.take_notice()
+        if notice is not None:
+            if self.hardware_home.position_error is not None:
+                self.motion_link.invalidate_position(self.hardware_home.position_error)
+            self.status_text = notice
+            if self.comm_bar is not None:
+                self.comm_bar.add_log(INFO, notice)
+
     def handle_event(self, event, layout):
         """Route one event; return False when the application should quit."""
         if event.type == pygame.QUIT:
@@ -170,11 +196,10 @@ class SimulationSession:
         if self.comm_bar is not None and self.comm_bar.handle_event(event):
             # Connect/Disconnect can replace the resource during dispatch.
             # Drop pending data before a later frame can flush a closed link.
-            if self._serial_isolated:
-                self.motion_link.detach()
-            else:
-                self.motion_link.attach(self.comm_bar.link)
+            self._sync_hardware_link()
             self._report_motion_error()
+            self._report_home_notice()
+            self._update_home_controls()
             return True
         if (event.type == pygame.MOUSEBUTTONDOWN and event.button == 1
                 and self.drawing_state.can_edit
@@ -182,8 +207,8 @@ class SimulationSession:
             if not self._admit_drawing():
                 return True
         # Admission must detach/drop pending BEFORE this ordinary attach point.
-        if not self._serial_isolated and self.comm_bar is not None:
-            self.motion_link.attach(self.comm_bar.link)
+        self._sync_hardware_link()
+        self._report_home_notice()
         action = self.drawing_canvas.handle_event(event, layout, self.drawing_state)
         self._dispatch_drawing_action(action)
         if event.type == pygame.WINDOWFOCUSLOST:
@@ -199,10 +224,14 @@ class SimulationSession:
         if self.controller.is_moving:
             self.status_text = 'Stop the current motion before drawing.'
             return False
+        if self.hardware_home.waiting:
+            self.status_text = 'Wait for the STM32 Home response before drawing.'
+            return False
         if self.drawing_session_active:
             self.control_panel.cancel_interaction()
             return True
         self.motion_link.detach()
+        self.hardware_home.attach(None)
         if self.comm_bar is not None:
             if not self.comm_bar.disconnect():
                 self.status_text = self.comm_bar.disconnect_error
@@ -300,6 +329,7 @@ class SimulationSession:
 
     def step(self, dt):
         """Advance the controller by dt seconds and report the current pose."""
+        self._sync_hardware_link()
         source_at_start = self.controller.source
         if self.drawing_planner is not None:
             plan_or_progress = self.drawing_planner.step()
@@ -311,7 +341,7 @@ class SimulationSession:
             return self.controller.q_current
         q_current = self.controller.update(dt)
         self._collect_drawing_samples()
-        if not self._serial_isolated:
+        if not self._serial_isolated and not self.hardware_home.waiting:
             self.motion_link.flush()
         if source_at_start == 'drawing':
             if self.controller.drawing_error:
@@ -329,9 +359,11 @@ class SimulationSession:
                     f"At target X={self.target_position[0]:.2f}, "
                     f"Z={self.target_position[2]:.2f}. Simulation only."
                 )
-            elif source_at_start == "home":
+            elif source_at_start == "home" and not self.motion_link.connected:
                 self.status_text = "At the simulation home pose."
         self._report_motion_error()
+        self._report_home_notice()
+        self._update_home_controls()
         return q_current
 
     def _dispatch_panel_result(self, panel_result):
@@ -340,13 +372,13 @@ class SimulationSession:
         for action in panel_result.actions:
             self._dispatch_panel_action(action)
 
-    def _submit_target_to_link(self):
+    def _submit_target_to_link(self, motor_angles=None):
         """Forward an accepted target as motor angles; Motor 4 stays reserved."""
-        if self._serial_isolated:
+        if self._serial_isolated or self.hardware_home.waiting:
             return
-        self.motion_link.submit(
-            sim_radians_to_motor_angles(self.controller.q_target)
-        )
+        if motor_angles is None:
+            motor_angles = sim_radians_to_motor_angles(self.controller.q_target)
+        self.motion_link.submit(motor_angles)
         self._report_motion_error()
 
     def _report_motion_error(self):
@@ -360,18 +392,15 @@ class SimulationSession:
     def _dispatch_panel_action(self, action):
         if action.kind == "stop":
             self._stop_motion()
-        elif (action.kind in ('home', 'manual_joint')
+        elif (action.kind in ('home', 'set_home', 'manual_joint')
               and self.drawing_state.phase in DRAWING_BUSY_PHASES):
             self.status_text = 'Stop drawing before changing motion source.'
+        elif action.kind in ('home', 'set_home', 'manual_joint') and self.hardware_home.waiting:
+            self.status_text = 'Wait for the STM32 Home response.'
+        elif action.kind == "set_home":
+            self._set_hardware_home()
         elif action.kind == "home":
-            command = self.controller.move_home(
-                motor_angles_to_sim_radians(SIM_HOME_MOTOR_ANGLES_DEG)
-            )
-            if command.accepted:
-                self.status_text = "Returning to the simulation home pose."
-                self._submit_target_to_link()
-            else:
-                self.status_text = command.error
+            self._go_home()
         elif action.kind == "manual_joint":
             command = self.controller.set_manual_joint(
                 action.joint_index, math.radians(action.value)
@@ -385,6 +414,43 @@ class SimulationSession:
             if not command.accepted:
                 self.status_text = command.error
         # "step" only changes panel-local state; nothing to route.
+
+    def _set_hardware_home(self):
+        if self._serial_isolated or not self.motion_link.connected:
+            self.status_text = 'Connect the STM32 before using Set Home.'
+        elif self.controller.is_moving or not self.motion_link.ready_for_home:
+            self.status_text = 'Set Home requires a calibrated robot at rest.'
+        elif self.hardware_home.request(save=True):
+            self.status_text = 'Saving Home in STM32 Flash…'
+        self._report_home_notice()
+
+    def _go_home(self):
+        hardware = self.motion_link.connected
+        home_angles = SIM_HOME_MOTOR_ANGLES_DEG
+        motor_angles = None
+        if hardware:
+            if not self.motion_link.ready_for_home:
+                self.status_text = 'Go Home requires a calibrated robot at rest.'
+                return
+            if self.hardware_home.pose is None:
+                self.status_text = 'No confirmed hardware Home. Use Set Home first.'
+                return
+            home_angles = np.asarray(self.hardware_home.pose) / 100.0
+            motor_angles = np.radians(home_angles)
+            error = self.motion_link.home_move_error(motor_angles)
+            if error is not None:
+                self.status_text = f'Go Home blocked: {error}'
+                return
+
+        command = self.controller.move_home(motor_angles_to_sim_radians(home_angles))
+        if not command.accepted:
+            self.status_text = command.error
+            return
+        if hardware:
+            self.status_text = 'Returning to the saved hardware Home.'
+            self._submit_target_to_link(motor_angles)
+        else:
+            self.status_text = 'Returning to the simulation home pose.'
 
 def _draw_target_marker(camera, target_position):
     glMatrixMode(GL_MODELVIEW)

@@ -918,3 +918,29 @@ PC    -> STM32: $M,1,9000,4550,-3000\n
 STM32 -> PC   : $A,1\n
 STM32 -> PC   : $D,1,9000,4550,-3000\n
 ```
+
+---
+
+# 22. Home lưu trong Flash
+
+Trong chế độ điều khiển, `$H,<seq>\n` lưu tư thế hiện tại. `$H,<seq>,GET\n`
+đọc tư thế đã lưu. Hai yêu cầu dùng chung không gian `seq` 0–255 với `$M`.
+Thành công trả một gói `$D,<seq>,<h1>,<h2>,<h3>\n`, với từng góc theo
+centi-độ trong hệ lệnh `$M`. Phần mềm PC dùng yêu cầu có cùng `seq` để phân
+biệt phản hồi Home với phản hồi hoàn tất di chuyển.
+
+| Mã `$E` | Điều kiện |
+|---|---|
+| `FORMAT` | Gói `$H` sai định dạng. |
+| `BUSY` | Gói đến trong lúc chạy, hàng đợi có chuyển động hoặc cảm biến chưa ổn định để lưu. |
+| `SENSOR` | Không đọc được đủ ba cảm biến hợp lệ. |
+| `REF_LOST` | Dấu cảm biến chưa được cấu hình hoặc mốc nối vòng đã mất. |
+| `POSITION` | Góc đo vượt miền lệnh hoặc lệch vị trí lệnh quá 1°. |
+| `FLASH` | Ghi hoặc xác minh Flash thất bại. |
+| `HOME_UNSET` | `GET` không tìm được bản Home hợp lệ cho cấu hình hiệu chuẩn hiện tại. |
+
+STM32 lưu đủ ba góc trong một bản ghi và gửi thành công sau khi xác minh
+Flash. Lưu hoặc đọc Home không phát STEP, và không đổi gốc lệnh. Bản HOME
+trong Flash là đích di chuyển đã lưu, còn vị trí khi khởi động cần xác lập
+riêng. Sau khi mất phản hồi của `$H`, PC đọc lại bằng `GET` trước khi dùng
+đích Home đã lưu. Chế độ chỉ đo giữ cách phát `$S` hiện tại.

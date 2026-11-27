@@ -134,9 +134,9 @@ dải Motor 2. PC kiểm tra cả điểm đầu, điểm đích và các tổ h
 các khớp có thể đi qua với tốc độ khác nhau. Mỗi lệnh phải nằm trong một vùng
 đã xác nhận trên cơ cấu và trong các biên quan sát tương ứng.
 
-Mặc định, Manual và Home chạy trên mô phỏng. COM vẫn mở được để xem log;
-PC chặn `$M` cho đến khi có `HARDWARE_CALIBRATION` và xác nhận tư thế khởi
-động. Phiên đo tay có dữ liệu AS5600 nhưng thiếu ánh xạ sang góc lệnh.
+Khi offline, Manual và **HOME · SIM** chạy trên mô phỏng. Khi kết nối, PC
+chặn `$M` cho đến khi có `HARDWARE_CALIBRATION` và xác nhận tư thế khởi động.
+Phiên đo tay có dữ liệu AS5600 nhưng thiếu ánh xạ sang góc lệnh.
 
 Khai báo `HardwareCalibration` trong `comm/motion_limits.py` sau khi đã đo:
 
@@ -157,8 +157,31 @@ python pc_control/main.py --confirm-hardware-zero
 PC chờ `$D` đúng số lệnh và đúng góc đích trước khi gửi tiếp. Lỗi ghi, mất
 kết nối, lỗi STM32 hoặc quá hạn 30 giây sẽ khóa gửi. Sau khi ngắt kết nối,
 cần xác lập lại gốc vật lý và mở lại ứng dụng để xác nhận lần kết nối mới.
-`$D` phản hồi góc đích, nên PC theo dõi vị trí lệnh. Khi mất bước, trượt khớp
+Với `$M`, `$D` phản hồi góc đích, nên PC theo dõi vị trí lệnh. Khi mất bước, trượt khớp
 hoặc STM32 reset, cần xác lập lại gốc trước khi tiếp tục.
+
+### Lưu Home trên STM32
+
+Tính năng dùng firmware điều khiển `MY_APP_SENSOR_MONITOR_ONLY=0`. Đặt
+`MY_APP_HOME_SENSOR1_SIGN`, `MY_APP_HOME_SENSOR2_SIGN` và
+`MY_APP_HOME_SENSOR3_SIGN` trong [my_app.h](../Mylib/Inc/my_app.h) theo dấu đã
+xác nhận trên cơ cấu, cùng quy ước `sensor_to_command_sign` của PC. Giá trị
+`0` khóa ghi Home. Khi đổi gốc lệnh, dấu hoặc tỉ số truyền, tăng
+`MY_APP_HOME_CALIBRATION_REVISION` để vô hiệu Home thuộc hệ góc cũ.
+
+1. Xác lập gốc vật lý trước khi khởi động firmware và kết nối theo hướng
+   dẫn ở trên. PC tự đọc Home đã lưu khi kết nối.
+2. Dùng **Manual** đưa robot tới tư thế mong muốn. Chờ các motor đứng yên,
+   rồi bấm **SET HOME**. Log hiện `Home saved in STM32 Flash` khi STM32 đã
+   đọc, ghi và kiểm tra đủ ba góc. Set Home giữ nguyên hệ tọa độ điều khiển.
+3. Dùng **GO HOME** để quay về đích đã lưu. Lệnh đi qua bộ giới hạn Manual
+   và yêu cầu xác nhận gốc hiện tại mỗi khi khởi động lại.
+
+`BUSY` có thể xuất hiện khi khớp còn chuyển động hoặc chưa ổn định. `SENSOR`
+và `REF_LOST` yêu cầu kiểm tra cảm biến và xác lập lại gốc. `POSITION` báo
+góc đo lệch quá 1° so với góc lệnh hoặc vượt miền truyền được. Nếu PC hết
+thời gian chờ, kết nối lại và đọc Home để biết bản ghi nào đã được áp dụng.
+Xóa toàn chip khi nạp firmware sẽ xóa Home. [Giao thức `$H`](../Docs/protocol.md#22-home-lưu-trong-flash).
 
 ## Kiểm tra phần mềm
 

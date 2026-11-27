@@ -275,3 +275,18 @@ cho map; các helper IK click thuần còn giữ cho kiểm tra động học le
 
 Xem [hướng dẫn vẽ mô phỏng](../pc_control/README.md) để chạy ứng dụng,
 vẽ lại/Xóa/OK/Stop, xử lý lỗi và hiểu ranh giới chỉ mô phỏng.
+
+## 14. Home lưu trên STM32
+
+- `Inc/home_reference.h` và `Src/home_reference.c` đọc ba AS5600 khi chạy
+  chế độ điều khiển, nối vòng từ gốc khởi động và kiểm tra tư thế đã ổn định
+  trước khi lưu. Mux được đóng sau mỗi giao dịch.
+- `Inc/home_store.h` và `Src/home_store.c` lưu một bộ ba góc lệnh qua hai
+  trang Flash, với phiên bản, mã hiệu chuẩn, CRC và dấu ghi hoàn tất.
+  [Linker](../STM32F103C8TX_FLASH.ld) dành riêng `0x0800F800` và `0x0800FC00`.
+- `my_app.c` xử lý `$H`, kiểm tra hàng đợi và so góc đo với vị trí lệnh.
+  `command.c` đánh dấu byte nhận trong lúc chạy để lệnh `$H` đến sớm có
+  thể bị từ chối ngay cả khi luồng `$M` chặn xử lý tới lúc xong.
+
+Xem [hướng dẫn PC](../pc_control/README.md#lưu-home-trên-stm32) để cấu hình
+dấu, xác lập gốc và sử dụng **Set Home** sau khi điều khiển bằng Manual.

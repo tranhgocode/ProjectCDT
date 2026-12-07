@@ -83,7 +83,8 @@ class UIRenderer:
             desired_angles_degrees,
             tcp_position,
             'drawing' if drawing_snapshot is not None
-            and drawing_snapshot.phase in DRAWING_BUSY_PHASES else motion_source,
+            and (drawing_snapshot.phase in DRAWING_BUSY_PHASES
+                 or drawing_snapshot.settling) else motion_source,
         )
         panel_error = getattr(control_panel, "error", None)
         drawing_error = getattr(drawing_snapshot, 'error', None)
@@ -184,7 +185,8 @@ class UIRenderer:
         color = DRAWING_ERROR_COLOR if snapshot.error else (69, 88, 96)
         self._draw_clipped_text(snapshot.phase.value, phase_rect, self.font_small, color, 'right')
         self._text('Sketch', (rect.x + 12, rect.y + 26), self.font_small, SKETCH_COLOR)
-        self._text('Executed', (rect.x + 65, rect.y + 26), self.font_small, TRACE_COLOR)
+        trace_label = 'Confirmed' if snapshot.hardware else 'Executed'
+        self._text(trace_label, (rect.x + 65, rect.y + 26), self.font_small, TRACE_COLOR)
         self._text('TCP', (rect.x + 130, rect.y + 26), self.font_small, (61, 94, 137))
         self._text('X right · Z up · model units', (rect.x + 165, rect.y + 26),
                    self.font_small, (92, 111, 119))
@@ -210,13 +212,15 @@ class UIRenderer:
         self._draw_button(self._pygame_rect(geometry.clear_button), 'Xóa', enabled=snapshot.can_clear)
         text_rect = pygame.Rect(rect.x + 10, geometry.ok_button.y,
                                 max(1, geometry.ok_button.x - rect.x - 18), 18)
+        mode = 'STM32 M1–M3' if snapshot.hardware else 'SIM'
         if snapshot.phase == DrawingPhase.CHECKING:
-            label = f'Checking {snapshot.checked_points}/{snapshot.total_points}'
+            label = (f'Checking {snapshot.checked_points}/{snapshot.total_points}'
+                     if snapshot.total_points else f'Checking route · {mode}')
             fraction = snapshot.checked_points / snapshot.total_points if snapshot.total_points else 0.
         else:
-            label = ('Drag one stroke · SIM' if snapshot.phase in (DrawingPhase.EMPTY,
+            label = (f'Drag one stroke · {mode}' if snapshot.phase in (DrawingPhase.EMPTY,
                      DrawingPhase.SKETCHING, DrawingPhase.READY) else
-                     f'{snapshot.progress:.0%} · SIM ONLY')
+                     f'{snapshot.progress:.0%} · {mode}')
             fraction = snapshot.progress
         self._draw_clipped_text(label, text_rect, self.font_small, (69, 88, 96), 'left')
         bar = pygame.Rect(text_rect.x + 3, text_rect.bottom + 3, max(1, text_rect.width - 6), 4)

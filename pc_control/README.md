@@ -1,9 +1,11 @@
-# Vẽ một nét bằng robot mô phỏng
+# Vẽ một nét trên PC và chạy thử với STM32
 
-Tính năng này chỉ chạy mô phỏng trên PC. Kéo chuột tạo nét, sau đó nhấn
-**OK** để kiểm tra toàn bộ đường và cho TCP của robot đi theo nét trên
-mặt phẳng X–Z tại Y=0. Chưa hỗ trợ điều khiển STM32, nâng/hạ bút hoặc nhiều
-nét rời. Hình robot vẫn dùng đầu cuối hiện có, chưa có mô hình bút mới.
+Kéo chuột tạo một nét liên tục rồi nhấn **OK** để kiểm tra toàn bộ đường.
+Khi offline, robot mô phỏng đi theo nét trên mặt phẳng X–Z tại Y=0. Khi đã
+kết nối STM32 trước lúc vẽ, PC có thể chạy thử góc của **Motor 1–3** theo
+nét. Khớp 4 vẫn là một phần của mô hình và không có trong lệnh `$M`.
+Chạy thử ba trục trong không khí vì đường đầu công tác thật có thể khác
+đường trên mô hình.
 
 ## Chạy ứng dụng
 
@@ -26,7 +28,8 @@ màn hình mô phỏng. Bố cục đã kiểm tra ở 960×600, 1280×720 và 1
 
 ## Cách vẽ và chạy
 
-1. Chờ robot đứng yên; nếu đang manual/Home thì bấm **STOP** trước.
+1. Để chạy thử trên STM32, kết nối COM trước khi vẽ và hoàn thành các điều kiện
+   ở mục [COM và robot thật](#com-và-robot-thật). Chờ robot đứng yên trước khi kéo.
 2. Trong canvas bên phải, giữ chuột trái và kéo thành **một nét liên tục**.
    X hướng sang phải, Z hướng lên trên. Robot chưa chuyển động khi thu nét.
 3. Thả chuột. Cần ít nhất hai điểm phân biệt; nét màu cam là đường yêu cầu.
@@ -38,14 +41,14 @@ Kéo một lần mới lúc rảnh thay thế toàn bộ nét cũ. Muốn vẽ l
 về điểm bắt đầu trước khi thả; ứng dụng không tự đóng nét hoặc nối các lần kéo.
 Đường cong được biểu diễn bằng các đoạn thẳng qua các điểm chuột đã nhận.
 
-**Xóa** xóa nét, preview và vệt; giữ nguyên tư thế robot. Nút này kết thúc
-phiên drawing và cho phép Connect trở lại, nhưng không tự kết nối COM.
+**Xóa** xóa nét, preview và vệt rồi kết thúc phiên hiện tại. Tư thế robot và
+kết nối COM hiện tại được giữ nguyên.
 
-**STOP** dừng ngay mô phỏng, giữ tư thế và vệt hợp lệ đã chạy; không tự Home
-hoặc tự resume. Sau STOPPED, OK kiểm tra lại và chạy nét từ đầu, có tiếp cận
-lại điểm đầu từ tư thế hiện tại. Nếu STOP giữa lúc đang kéo, nét dở bị ERROR
-và phải vẽ lại. Home/manual/OK/Xóa bị khóa khi đang kiểm tra/chạy nét; STOP
-luôn dùng được. Lựa chọn bước manual 1°/5° cũng bị khóa khi chạy tự động.
+**STOP** bỏ các điểm chưa gửi. STM32 có thể chạy hết lệnh `$M` đã nhận.
+PC cập nhật tư thế khi nhận xác nhận cuối, rồi mở lại **OK** để kiểm tra
+và tiếp cận điểm đầu từ tư thế đó. STOP giữa lúc đang kéo làm nét dở bị
+ERROR. Home, Manual, OK, Xóa và bước manual 1°/5° bị khóa trong lúc kiểm
+tra hoặc chạy nét.
 
 ## Đọc trạng thái và màu
 
@@ -62,8 +65,8 @@ luôn dùng được. Lựa chọn bước manual 1°/5° cũng bị khóa khi c
 | ERROR | Xem thông báo và đoạn đỏ, vẽ lại hoặc Xóa. |
 
 - **Cam:** nét yêu cầu; viền nhạt biểu thị đường đã kiểm tra.
-- **Xanh lục:** TCP đã thực hiện, tính bằng FK từ các bước được chấp nhận.
-  Vệt không gồm đường tiếp cận, không lấy trực tiếp nét người dùng để giả vệt.
+- **Xanh lục:** TCP tính bằng FK từ các bước mô phỏng hoặc các điểm lệnh đã
+  được STM32 xác nhận. Vệt bắt đầu sau đường tiếp cận và dùng mô hình PC.
 - **Xanh lam:** vị trí TCP hiện tại trong 2D.
 - **Đỏ:** đoạn lỗi được xác định trong preflight và vùng cấm quanh tâm.
 
@@ -113,19 +116,36 @@ link, tự va chạm, hiệu chuẩn robot thật hoặc điều khiển lực b
 
 ## COM và robot thật
 
-Phiên drawing bắt đầu trước lần mouse-down đầu tiên được nhận và chỉ kết
-thúc khi bấm **Xóa**. Ngay khi vào phiên, ứng dụng xóa pending target của
-bridge và ngắt COM đang nối. Connect bị khóa cả ở READY, STOPPED, ERROR và
-COMPLETED. Các lệnh drawing không đi qua `MotionLink.submit/flush` hoặc
-`send_angles`; sau Xóa cũng không tự reconnect.
+Để thử luồng Vẽ → USB → MCU với biên độ nhỏ tại gốc khởi động đã xác nhận,
+chạy từ thư mục gốc dự án.
 
-Nếu ngắt COM thất bại, không nhận nét; xem log và thử Disconnect lại. Bridge
-vẫn được cách ly trong khi trạng thái đóng cổng chưa xác định.
+```powershell
+python pc_control/main.py --hardware-test --confirm-hardware-zero
+```
 
-STOP dừng mô phỏng và bỏ mục tiêu chưa gửi. STM32 có thể chạy nốt lệnh đã
-nhận, kể cả khi ngắt COM. Nút STOP trên giao diện chỉ tác động lên PC.
+Chọn COM, bấm Connect, vẽ một nét trong vùng X–Z rồi bấm OK. Chế độ
+`--hardware-test` chia ba góc từ bộ lập nét cho 360 và giới hạn lệnh ở
+±0,50° quanh gốc khởi động. Mỗi điểm chờ DONE trước điểm tiếp theo.
+Thông báo DRAWING TEST cho biết đầu kẹp chưa được hiệu chuẩn theo nét.
+GUI hiển thị toàn bộ quỹ đạo mô phỏng, còn ba góc gửi MCU được thu nhỏ.
+Chế độ này dùng giới hạn thử riêng, bỏ qua bảng vùng hiệu chuẩn. Manual
+và Go Home cũng chịu giới hạn ±0,50°. Mất COM hoặc quá hạn vẫn khóa gửi.
+Sau khi thử phải xác lập lại gốc trước khi dùng chế độ điều khiển đã hiệu chuẩn.
 
-### Giới hạn cho lệnh Manual và Home
+Chọn **Connect** trước lần kéo đầu tiên để chạy thử ba motor. COM giữ kết
+nối trong khi kéo nét và kiểm tra. Sau **OK**, PC chỉ gửi chuyển động khi
+toàn bộ đường tiếp cận và mọi điểm lệnh của nét qua kiểm tra giới hạn.
+Mỗi điểm gửi một `$M`. PC đợi `$D` khớp số lệnh và góc đích trước khi
+cập nhật mô hình và gửi điểm tiếp theo. Các điểm có cùng góc lệnh dùng
+lại vị trí đã xác nhận. Vệt xanh lục biểu diễn kết quả trên mô hình theo
+góc lệnh xác nhận. `$D` phản hồi góc lệnh, không đo vị trí đầu công tác.
+
+Một nét bắt đầu khi offline dùng mô phỏng cho tới khi bấm **Xóa**. Mất COM,
+`$E`, phản hồi sai hoặc hết thời gian chờ làm dừng việc gửi các điểm sau.
+Khi mất COM, xóa nét trước khi kết nối lại. Cài firmware điều khiển với
+`MY_APP_SENSOR_MONITOR_ONLY=0` để STM32 xử lý `$M`.
+
+### Giới hạn cho lệnh Manual, Home và Vẽ
 
 [comm/motion_limits.py](comm/motion_limits.py) chứa các biên quan sát của lượt
 `manual_survey` ngày 26/11/2026. Mọi số đo tính bằng độ đầu ra của khớp, theo
@@ -134,7 +154,7 @@ dải Motor 2. PC kiểm tra cả điểm đầu, điểm đích và các tổ h
 các khớp có thể đi qua với tốc độ khác nhau. Mỗi lệnh phải nằm trong một vùng
 đã xác nhận trên cơ cấu và trong các biên quan sát tương ứng.
 
-Khi offline, Manual và **HOME · SIM** chạy trên mô phỏng. Khi kết nối, PC
+Khi offline, Manual, **HOME · SIM** và Vẽ chạy trên mô phỏng. Khi kết nối, PC
 chặn `$M` cho đến khi có `HARDWARE_CALIBRATION` và xác nhận tư thế khởi động.
 Phiên đo tay có dữ liệu AS5600 nhưng thiếu ánh xạ sang góc lệnh.
 

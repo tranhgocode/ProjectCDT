@@ -237,7 +237,7 @@ Gợi ý khi phát triển tiếp:
 - Khi thêm module mới, hãy cập nhật README này để người đọc biết file mới làm
   nhiệm vụ gì.
 
-## 13. Bộ thực thi nét vẽ trên PC (chỉ mô phỏng)
+## 13. Bộ thực thi nét vẽ trên PC và chạy thử STM32
 
 Các module sau thuộc `pc_control/`, không tham gia firmware:
 
@@ -245,13 +245,15 @@ Các module sau thuộc `pc_control/`, không tham gia firmware:
 |---|---|
 | `robot/drawing_motion.py` | Lấy điểm theo chiều dài cung từ DrawingPlan, giải IK bằng nghiệm trước và kiểm tra FK, mặt phẳng, giới hạn pose/nhánh. Không giữ hoặc ghi tư thế robot. |
 | `simulation_controller.py` | Sở hữu duy nhất tư thế; nhận plan đã duyệt, tiếp cận bằng route rồi bám nét với nhịp nội bộ mặc định 1/240 giây. Giới hạn tốc độ TCP/khớp và giữ pose an toàn cuối khi dừng/lỗi. |
+| `ui/hardware_drawing.py` | Kiểm tra góc lệnh đã làm tròn của toàn lộ trình bằng giới hạn phần cứng. Sau khi duyệt, đưa tuần tự từng điểm Motor 1–3 qua `MotionLink` và trả điểm đã xác nhận để cập nhật mô hình. |
 
 `start_drawing(plan)` từ chối khi controller bận, plan không hợp lệ hoặc
 snapshot tư thế/cấu hình đã đổi. `drawing_phase` biểu thị APPROACHING/DRAWING,
 `drawing_progress` là tỷ lệ chiều dài đã vẽ và `drawing_error` lưu lỗi động.
 `drain_drawing_samples()` trả các snapshot bất biến gồm góc khớp, TCP từ FK và
 chiều dài cung, lấy đủ điểm đầu/đỉnh/cuối một lần; mẫu chưa lấy vẫn còn sau
-Stop/hoàn tất. Pha tiếp cận không sinh vệt. Bộ thực thi nét không gửi serial.
+Stop/hoàn tất. Pha tiếp cận không sinh vệt. Khi chạy thử STM32,
+`sync_confirmed_pose()` cập nhật tư thế mô hình từ điểm lệnh đã xác nhận.
 
 Task 4 nối `main.SimulationSession` với bộ thu chuột và nút OK: kéo chỉ thu
 nét, OK chạy preflight theo batch rồi mới bắt đầu approach/drawing. Session
@@ -265,16 +267,16 @@ phần hiển thị 0,015 model unit để tránh trùng mặt đất. Helper kh
 matrix/GL state sau vẽ, không thay đổi dữ liệu quỹ đạo. Panel điều khiển thu
 gọn khi cửa sổ 960x600 để giữ Stop trong vùng nhìn thấy.
 
-Phiên drawing bắt đầu trước mouse-down đầu được nhận khi controller rảnh.
-Session detach bridge để xóa pending target rồi gọi `CommBar.disconnect()`;
-lỗi đóng cổng thì không nhận nét, giữ resource để retry và cách ly bridge.
-Connect bị khóa tới khi Xóa kết thúc phiên, kể cả sau Stop/lỗi/hoàn tất;
-Xóa không tự nối lại. Mất focus/Stop hủy preflight hoặc giữ pose/vệt cuối.
-Nét dở bị Stop/mất focus phải vẽ lại. Không dùng route click-to-motion cũ
-cho map; các helper IK click thuần còn giữ cho kiểm tra động học legacy.
+Phiên vẽ dùng kết nối hiện tại từ lúc bắt đầu nét. Khi kết nối STM32, PC chờ
+robot rảnh, lập plan từ vị trí lệnh đã xác nhận và kiểm tra toàn bộ lộ trình
+trước khi gửi. `MotionLink` giữ tối đa một điểm chờ và đợi `$D` khớp trước
+khi nhận điểm tiếp theo. Mất focus hoặc STOP bỏ các điểm chưa gửi. Nếu có
+lệnh đang chạy, xác nhận cuối cập nhật tư thế mà không tiếp tục lộ trình.
+Xóa kết thúc phiên để có thể chọn kết nối cho nét sau. Các helper IK click
+thuần còn dùng để kiểm tra động học legacy.
 
-Xem [hướng dẫn vẽ mô phỏng](../pc_control/README.md) để chạy ứng dụng,
-vẽ lại/Xóa/OK/Stop, xử lý lỗi và hiểu ranh giới chỉ mô phỏng.
+Xem [hướng dẫn vẽ và chạy thử STM32](../pc_control/README.md) để cấu hình
+hiệu chuẩn, chạy nét và xử lý lỗi.
 
 ## 14. Home lưu trên STM32
 

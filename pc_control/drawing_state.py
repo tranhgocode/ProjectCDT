@@ -82,18 +82,19 @@ class DrawingState:
     error: str | None = None
     preview: tuple[tuple[float, float], ...] = ()
     trace: tuple[tuple[float, float, float], ...] = ()
+    settling: bool = False
 
     @property
     def can_edit(self):
-        return self.phase in (DrawingPhase.EMPTY, DrawingPhase.READY,
-                              DrawingPhase.COMPLETED, DrawingPhase.STOPPED,
-                              DrawingPhase.ERROR)
+        return not self.settling and self.phase in (
+            DrawingPhase.EMPTY, DrawingPhase.READY, DrawingPhase.COMPLETED,
+            DrawingPhase.STOPPED, DrawingPhase.ERROR)
 
     @property
     def can_submit(self):
         return (self.phase in (DrawingPhase.READY, DrawingPhase.COMPLETED,
                                DrawingPhase.STOPPED)
-                and self.error is None and self.stroke.has_length)
+                and not self.settling and self.error is None and self.stroke.has_length)
 
     def replace_stroke(self, points):
         """Publish a fresh revision and invalidate all derived drawing data."""
@@ -123,3 +124,5 @@ class DrawingRenderSnapshot:
     error_segment: int | None = None
     checked_points: int = 0
     total_points: int = 0
+    hardware: bool = False
+    settling: bool = False

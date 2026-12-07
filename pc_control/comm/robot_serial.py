@@ -46,6 +46,7 @@ class RobotSerial:
 
         self._reader_thread: threading.Thread | None = None
         self._stop_event = threading.Event()
+        self._reader_failed = threading.Event()
 
     # ------------------------------------------------------------------
     # Lifecycle
@@ -59,6 +60,7 @@ class RobotSerial:
             timeout=self._read_timeout,
         )
         self._stop_event.clear()
+        self._reader_failed.clear()
         self._reader_thread = threading.Thread(target=self._reader_loop, daemon=True)
         self._reader_thread.start()
         print(f"[RobotSerial] Opened {self._port} @ {self._baud} baud")
@@ -73,7 +75,7 @@ class RobotSerial:
         print("[RobotSerial] Closed")
 
     def is_open(self) -> bool:
-        return self._ser is not None and self._ser.is_open
+        return self._ser is not None and self._ser.is_open and not self._reader_failed.is_set()
 
     # ------------------------------------------------------------------
     # Public API
@@ -169,8 +171,12 @@ class RobotSerial:
                 continue
 
             try:
-                chunk = self._ser.read(64)
+                # Wait for one byte when idle. A short $D must not wait for a
+                # full block because the next move waits for that reply.
+                waiting = getattr(self._ser, "in_waiting", 0)
+                chunk = self._ser.read(min(64, waiting or 1))
             except serial.SerialException:
+                self._reader_failed.set()
                 break
 
             if not chunk:

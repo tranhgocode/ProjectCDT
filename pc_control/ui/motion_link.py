@@ -37,8 +37,24 @@ class MotionLink:
 
     @property
     def ready_for_home(self):
-        return (self.connected and self._pending is None and self.guard is not None
-                and self.guard.ready)
+        return self.confirmed_position is not None
+
+    @property
+    def motion_pending(self):
+        return self._pending is not None or (self.guard is not None and self.guard.waiting)
+
+    @property
+    def confirmed_position(self):
+        if self.connected and self._pending is None and self.guard is not None:
+            return self.guard.confirmed_position
+        return None
+
+    def queue_drawing_waypoint(self, motor_angles):
+        """Stage one ordered waypoint for flush, without replacing any move."""
+        if self.confirmed_position is None:
+            return False
+        self._pending = np.asarray(motor_angles, dtype=float)
+        return True
 
     def home_move_error(self, motor_angles):
         if not self.ready_for_home:

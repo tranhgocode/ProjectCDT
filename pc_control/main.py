@@ -26,6 +26,7 @@ from simulation_controller import SimulationController
 from ui.comm_bar import INFO, CommBar
 from ui.control_panel import ControlPanel
 from ui.drawing_canvas import DrawingCanvas, drawing_geometry
+from ui.hardware_drawing import HardwareDrawing
 from ui.motion_link import MotionLink
 from ui.layout import (
     calculate_layout,
@@ -41,8 +42,8 @@ SIM_HOME_MOTOR_ANGLES_DEG = np.array([0.0, 0.86, -14.76], dtype=float)
 MOTOR4_HOME_DEG = 0.0
 MOTOR_TO_SIM_SIGNS = np.array([-1.0, 1.0, 1.0], dtype=float)
 
-IDLE_STATUS_TEXT = "Drag one stroke in the drawing area, then OK. Simulation only."
-DRAWING_CONNECT_BLOCK = 'Drawing is simulation only. Clear the stroke before Connect.'
+IDLE_STATUS_TEXT = "Drag one stroke in the drawing area, then OK."
+DRAWING_CONNECT_BLOCK = 'Clear the stroke before connecting to a different drawing session.'
 DRAWING_BUSY_PHASES = (DrawingPhase.SKETCHING, DrawingPhase.CHECKING,
                        DrawingPhase.APPROACHING, DrawingPhase.DRAWING)
 
@@ -86,15 +87,22 @@ def clamp_ground_target(target):
 class SimulationSession:
     """Own the pose, commands, and UI panel state; testable without GL."""
 
-    def __init__(self, controls_rect, comm_rect=None, *, confirm_hardware_zero=False):
+    def __init__(self, controls_rect, comm_rect=None, *, confirm_hardware_zero=False,
+                 hardware_test=False):
         self.controller = SimulationController(
             motor_angles_to_sim_radians(SIM_HOME_MOTOR_ANGLES_DEG)
         )
         self.control_panel = ControlPanel(controls_rect)
         self.comm_bar = CommBar(comm_rect) if comm_rect is not None else None
         self.motion_link = MotionLink(guard=HardwareMotionGuard(
-            HARDWARE_CALIBRATION, confirm_zero=confirm_hardware_zero))
+            HARDWARE_CALIBRATION, confirm_zero=confirm_hardware_zero,
+            test_mode=hardware_test))
+        self.hardware_test = hardware_test
         self.hardware_home = HardwareHome()
+        if confirm_hardware_zero:
+            self.hardware_home._skip_initial = True
+        self._confirm_zero = confirm_hardware_zero
+        self._confirm_zero_sent = False
         self._reported_motion_error = None
         self.drawing_state = DrawingState()
         self.drawing_canvas = DrawingCanvas(SAFE_TARGET_RADIUS, DrawingConfig())
@@ -102,8 +110,12 @@ class SimulationSession:
         self.drawing_plan = None
         self.drawing_check_progress = None
         self.drawing_session_active = False
+        self._drawing_connection = None
+        self._drawing_start_position = None
+        self._hardware_drawing = None
         self.target_position = None
-        self.status_text = IDLE_STATUS_TEXT
+        self.status_text = ('DRAWING TEST: connect COM, draw, then OK. +/-0.50 deg; TCP uncalibrated.'
+                            if hardware_test else IDLE_STATUS_TEXT)
 
     @property
     def tcp_position(self):
@@ -119,6 +131,8 @@ class SimulationSession:
         progress = (self.controller.drawing_progress if plan is not None and plan.valid
                     and state.phase not in (DrawingPhase.EMPTY, DrawingPhase.SKETCHING,
                                             DrawingPhase.READY, DrawingPhase.CHECKING) else 0.)
+        if self._hardware_drawing is not None:
+            progress = self._hardware_drawing.progress
         segment = (plan.error_segment if plan is not None and state.phase == DrawingPhase.ERROR
                    and plan.stroke_revision == state.stroke.revision else None)
         return DrawingRenderSnapshot(
@@ -126,7 +140,10 @@ class SimulationSession:
             progress, self.drawing_canvas.config.min_radius,
             state.can_submit and not self.controller.is_moving, state.can_edit,
             segment, checking.checked_points if checking else 0,
-            checking.total_points if checking else 0)
+            checking.total_points if checking else 0,
+            self._drawing_connection is not None
+            or (not self.drawing_session_active and self.motion_link.connected),
+            state.settling)
 
     def sync_layout(self, layout):
         # Geometry can change even when no mouse event arrives that frame.
@@ -154,7 +171,7 @@ class SimulationSession:
 
     @property
     def _serial_isolated(self):
-        return self.drawing_session_active or bool(
+        return (self.drawing_session_active and self._drawing_connection is None) or bool(
             self.comm_bar is not None and self.comm_bar.disconnect_error)
 
     def _sync_drawing_connection_lock(self):
@@ -167,8 +184,24 @@ class SimulationSession:
         if self.comm_bar is not None and not self._serial_isolated:
             link = self.comm_bar.link
         self.motion_link.attach(link)
+
+        if self._confirm_zero:
+            # Gửi $M,0,0,0,0 một lần duy nhất làm lệnh xác nhận gốc vật lý.
+            if (not self._confirm_zero_sent
+                    and link is not None
+                    and self.motion_link.ready_for_home):
+                self.motion_link.submit(np.asarray([0.0, 0.0, 0.0], dtype=float))
+                self._report_motion_error()
+                self._confirm_zero_sent = True
         self.hardware_home.attach(link)
         self.hardware_home.poll()
+
+        state = self.drawing_state
+        if (self._drawing_connection is not None
+                and (state.settling or state.phase in (*DRAWING_BUSY_PHASES, DrawingPhase.READY))
+                and (link is not self._drawing_connection or not link.is_open())):
+            self.drawing_canvas.cancel_capture(state, 'STM32 disconnected.')
+            self._drawing_failed('STM32 connection lost. Clear the stroke before reconnecting.')
 
     def _update_home_controls(self):
         connected = self.motion_link.connected
@@ -206,14 +239,14 @@ class SimulationSession:
                 and drawing_geometry(layout.map).canvas.contains(event.pos)):
             if not self._admit_drawing():
                 return True
-        # Admission must detach/drop pending BEFORE this ordinary attach point.
         self._sync_hardware_link()
         self._report_home_notice()
         action = self.drawing_canvas.handle_event(event, layout, self.drawing_state)
         self._dispatch_drawing_action(action)
         if event.type == pygame.WINDOWFOCUSLOST:
             self._stop_motion()
-        source = ('drawing' if self.drawing_state.phase in DRAWING_BUSY_PHASES
+        source = ('drawing' if (self.drawing_state.phase in DRAWING_BUSY_PHASES
+                                or self.drawing_state.settling)
                   else self.controller.source)
         panel_result = self.control_panel.handle_event(
             event, self.desired_angles_degrees(), source)
@@ -224,21 +257,28 @@ class SimulationSession:
         if self.controller.is_moving:
             self.status_text = 'Stop the current motion before drawing.'
             return False
+        self._sync_hardware_link()
+        self._report_home_notice()
+        if self.comm_bar is not None and self.comm_bar.disconnect_error:
+            self.status_text = self.comm_bar.disconnect_error
+            return False
         if self.hardware_home.waiting:
             self.status_text = 'Wait for the STM32 Home response before drawing.'
             return False
+        if self.motion_link.motion_pending:
+            self.status_text = 'Wait for the last STM32 move to finish before drawing.'
+            return False
+        link = self.comm_bar.link if self.comm_bar is not None else None
         if self.drawing_session_active:
-            self.control_panel.cancel_interaction()
-            return True
-        self.motion_link.detach()
-        self.hardware_home.attach(None)
-        if self.comm_bar is not None:
-            if not self.comm_bar.disconnect():
-                self.status_text = self.comm_bar.disconnect_error
+            if self._drawing_connection is not None and (
+                    link is not self._drawing_connection or not link.is_open()):
+                self.status_text = 'Clear the stroke before reconnecting the STM32.'
                 return False
-            self.comm_bar.dropdown_open = False
-            self.comm_bar.add_log(INFO, 'Drawing is simulation only; COM disconnected. '
-                                  'Previously sent hardware motion is not cancelled.')
+        elif link is not None:
+            if not link.is_open():
+                self.status_text = 'Reconnect the STM32 before drawing.'
+                return False
+            self._drawing_connection = link
         self.drawing_session_active = True
         self._sync_drawing_connection_lock()
         self.control_panel.cancel_interaction()
@@ -253,6 +293,8 @@ class SimulationSession:
             self.drawing_planner = None
             self.drawing_plan = None
             self.drawing_session_active = False
+            self._drawing_connection = None
+            self._hardware_drawing = None
             self._sync_drawing_connection_lock()
             self.status_text = IDLE_STATUS_TEXT
         elif action.kind == 'error':
@@ -260,23 +302,39 @@ class SimulationSession:
         elif action.kind == 'stroke_changed':
             self.drawing_check_progress = None
             self.drawing_plan = None
-            self.status_text = ('Stroke ready; press OK. Simulation only; COM disconnected.'
+            self._hardware_drawing = None
+            mode = 'STM32 · Motors 1–3' if self._drawing_connection is not None else 'Simulation'
+            self.status_text = (f'Stroke ready. Press OK. {mode}.'
                                 if state.phase == DrawingPhase.READY else
-                                'Recording stroke. Simulation only; robot stays still.')
+                                f'Recording stroke. {mode}.')
         elif action.kind == 'submit':
             if not self.drawing_session_active or self.controller.is_moving:
                 self.status_text = 'Stop the current motion before OK.'
                 return
+            start = self.controller.q_current
+            self._hardware_drawing = None
+            self._drawing_start_position = None
+            if self._drawing_connection is not None:
+                if self.motion_link.motion_pending or self.hardware_home.waiting:
+                    self.status_text = 'Wait for the current STM32 request before OK.'
+                    return
+                position = self.motion_link.confirmed_position
+                if position is None:
+                    self._drawing_failed(self.motion_link.error
+                                         or 'STM32 drawing needs a calibrated robot at rest.')
+                    return
+                self._drawing_start_position = position
+                start = motor_angles_to_sim_radians(np.asarray(position) / 100.)
             state.phase = DrawingPhase.CHECKING
             state.error = None
             state.preview = ()
             self.drawing_plan = None
             self.drawing_check_progress = None
             self.drawing_planner = DrawingPlanner(
-                state.stroke, self.controller.q_current, self.drawing_canvas.config,
+                state.stroke, start, self.drawing_canvas.config,
                 self.controller.config, safe_radius=SAFE_TARGET_RADIUS)
             self.control_panel.cancel_interaction()
-            self.status_text = 'Checking the complete stroke. Simulation only.'
+            self.status_text = 'Checking the complete stroke.'
 
     def _finish_drawing_preflight(self, plan):
         self.drawing_planner = None
@@ -288,6 +346,14 @@ class SimulationSession:
         if not plan.valid:
             self._drawing_failed(plan.error)
             return
+        if self._drawing_connection is not None:
+            self.drawing_check_progress = None
+            self._hardware_drawing = HardwareDrawing(
+                plan, self._drawing_start_position, self.motion_link.guard.calibration,
+                sim_radians_to_motor_angles, motor_angles_to_sim_radians,
+                test_mode=self.hardware_test)
+            self.status_text = 'Checking the STM32 approach and stroke limits.'
+            return
         command = self.controller.start_drawing(plan)
         if not command.accepted:
             self._drawing_failed(command.error)
@@ -297,14 +363,72 @@ class SimulationSession:
         state.phase = self.controller.drawing_phase
         self.status_text = 'Approaching the first drawing point. Simulation only.'
 
+    def _step_hardware_drawing(self):
+        runner = self._hardware_drawing
+        state = self.drawing_state
+        if runner.checking:
+            runner.check_batch(self.motion_link)
+            if runner.error is not None:
+                self._drawing_failed(runner.error)
+            elif not runner.checking:
+                result = self.controller.sync_confirmed_pose(self.drawing_plan.start_angles)
+                if not result.accepted:
+                    self._drawing_failed(result.error)
+                    return
+                state.preview = self.drawing_plan.points
+                state.trace = ()
+                state.phase = DrawingPhase.APPROACHING
+                self.status_text = ('DRAWING TEST: scaled 1/360, +/-0.50 deg; TCP uncalibrated.'
+                                    if self.hardware_test else
+                                    'STM32 is approaching the first point with Motors 1–3.')
+            return
+
+        self.motion_link.flush()
+        waypoint = runner.advance(self.motion_link)
+        if runner.error is not None:
+            self._drawing_failed(runner.error)
+        elif waypoint is not None:
+            result = self.controller.sync_confirmed_pose(waypoint.pose)
+            if not result.accepted:
+                self._drawing_failed(result.error)
+                return
+            if waypoint.stroke_arc is not None:
+                tcp = forward_kinematics_positions(self.controller.q_current)[-1]
+                state.trace += (tuple(tcp),)
+            if state.settling:
+                state.settling = False
+                self.status_text = 'Stopped. STM32 confirmed its last drawing waypoint.'
+                return
+            if waypoint.stroke_arc is not None:
+                state.phase = DrawingPhase.DRAWING
+                self.status_text = ('DRAWING TEST: sending scaled Motors 1–3; waiting for DONE.'
+                                    if self.hardware_test else
+                                    'STM32 is following the stroke with Motors 1–3.')
+            if runner.finished:
+                state.phase = DrawingPhase.COMPLETED
+                self.status_text = ('Drawing test completed. STM32 confirmed the scaled commands.'
+                                    if self.hardware_test else
+                                    'STM32 confirmed the final drawing waypoint.')
+
     def _drawing_failed(self, error):
+        if self._drawing_connection is not None:
+            self.motion_link.cancel_pending()
+            if self.drawing_planner is not None:
+                self.drawing_planner.cancel()
+                self.drawing_planner = None
+            if self.comm_bar is not None:
+                self.comm_bar.add_log(INFO, error)
         self.drawing_state.phase = DrawingPhase.ERROR
         self.drawing_state.error = error
+        self.drawing_state.settling = False
         self.status_text = error
 
     def _stop_motion(self):
         state = self.drawing_state
         hardware_moving = self.motion_link.cancel_pending()
+        if self._hardware_drawing is not None and hardware_moving:
+            state.settling = state.settling or state.phase in (
+                DrawingPhase.APPROACHING, DrawingPhase.DRAWING)
         if self.drawing_planner is not None:
             self.drawing_planner.cancel()
             self.drawing_planner = None
@@ -338,6 +462,12 @@ class SimulationSession:
             else:
                 self.drawing_check_progress = plan_or_progress
             # A plan accepted this frame starts advancing on the next frame.
+            return self.controller.q_current
+        if (self._hardware_drawing is not None and (self.drawing_state.settling
+                or self.drawing_state.phase in
+                (DrawingPhase.CHECKING, DrawingPhase.APPROACHING, DrawingPhase.DRAWING))):
+            self._step_hardware_drawing()
+            self._update_home_controls()
             return self.controller.q_current
         q_current = self.controller.update(dt)
         self._collect_drawing_samples()
@@ -393,7 +523,7 @@ class SimulationSession:
         if action.kind == "stop":
             self._stop_motion()
         elif (action.kind in ('home', 'set_home', 'manual_joint')
-              and self.drawing_state.phase in DRAWING_BUSY_PHASES):
+              and (self.drawing_state.phase in DRAWING_BUSY_PHASES or self.drawing_state.settling)):
             self.status_text = 'Stop drawing before changing motion source.'
         elif action.kind in ('home', 'set_home', 'manual_joint') and self.hardware_home.waiting:
             self.status_text = 'Wait for the STM32 Home response.'
@@ -511,12 +641,14 @@ def _ground_position_from_click(position, layout):
     return target, clamped
 
 
-def run_simulation(*, confirm_hardware_zero=False):
+def run_simulation(*, confirm_hardware_zero=False, hardware_test=False):
     pygame.init()
     initial_size = (1280, 720)
     display_flags = pygame.DOUBLEBUF | pygame.OPENGL | pygame.RESIZABLE
     pygame.display.set_mode(initial_size, display_flags)
-    pygame.display.set_caption("ProjectCDT - Robot Workspace (Simulation)")
+    pygame.display.set_caption(
+        "ProjectCDT - Robot Workspace (DRAWING TEST +/-0.50 deg)"
+        if hardware_test else "ProjectCDT - Robot Workspace (Simulation)")
 
     scene = Scene()
     renderer = Renderer()
@@ -526,7 +658,8 @@ def run_simulation(*, confirm_hardware_zero=False):
     joints = build_robot_4dof(scene)
     initial_layout = calculate_layout(*initial_size)
     session = SimulationSession(initial_layout.controls, initial_layout.comm,
-                                confirm_hardware_zero=confirm_hardware_zero)
+                                confirm_hardware_zero=confirm_hardware_zero,
+                                hardware_test=hardware_test)
     clock = pygame.time.Clock()
     running = True
 
@@ -617,8 +750,13 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description="Robot simulation and serial controls.")
     parser.add_argument('--confirm-hardware-zero', action='store_true',
                         help='Confirm the first connection is to a calibrated robot at startup zero.')
+    parser.add_argument('--hardware-test', action='store_true',
+                        help='Send drawing angles scaled 1/360, bounded to +/-0.50 degrees.')
     args = parser.parse_args(argv)
-    run_simulation(confirm_hardware_zero=args.confirm_hardware_zero)
+    if args.hardware_test and not args.confirm_hardware_zero:
+        parser.error('--hardware-test requires --confirm-hardware-zero')
+    run_simulation(confirm_hardware_zero=args.confirm_hardware_zero,
+                   hardware_test=args.hardware_test)
 
 
 if __name__ == "__main__":

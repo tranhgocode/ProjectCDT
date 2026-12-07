@@ -93,6 +93,17 @@ class SimulationController:
         self._drawing_samples.clear()
         return samples
 
+    def sync_confirmed_pose(self, angles):
+        """Set the display pose after the serial drawing runner confirms a point."""
+        if self.is_moving:
+            return CommandResult(False, 'Stop simulation motion before synchronizing the pose.')
+        pose = validate_simulation_pose(angles, self.config)
+        if not pose.valid:
+            return CommandResult(False, pose.error)
+        self._q_current = pose.angles_radians.copy()
+        self._q_target = self._q_current.copy()
+        return CommandResult(True)
+
     def start_drawing(self, plan):
         if self.is_moving:
             return CommandResult(False, 'Stop the current motion before drawing.')

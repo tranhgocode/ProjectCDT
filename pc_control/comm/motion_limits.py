@@ -34,9 +34,52 @@ class HardwareCalibration:
     verified_boxes_deg: tuple[tuple[tuple[float, float], ...], ...]
 
 
-# The hand survey has no commanded angles or confirmed safe boxes.
-HARDWARE_CALIBRATION = None
+# Giai đoạn 1 calibration — dựa trên manual_survey 6362 mẫu (2026-11-26).
+#
+# Cách xác định home_command_deg:
+#   Đặt robot ở tư thế "tay vươn dài nhất" (home vật lý). Gửi $M,0,0,0,0
+#   và xác nhận $D,0,0,0,0. Khi đó home_command_deg = (0, 0, 0) là đúng.
+#   Nếu STM32 cần gửi góc khác để đạt tư thế đó, điền ba góc đó vào đây.
+#
+# Cách xác định sensor_to_command_sign:
+#   Gửi $M lệnh tăng 10 độ cho từng motor, quan sát logger angle tăng hay
+#   giảm.  Nếu logger angle tăng → +1,  giảm → -1.
+#   Làm lần lượt từng motor, giữ hai motor còn lại cố định.
+#
+# Cách xác định verified_boxes_deg:
+#   Mỗi box là vùng đã đo tay và kiểm tra không có cấu trúc va chạm.
+#   Box dưới đây trích từ logger survey, đánh dấu [NEED_VERIFY] chờ xác
+#   nhận cơ khí.  Thêm box mới sau khi đã kiểm tra trên robot thật.
+HOME_COMMAND_DEG = (0.0, 0.0, 0.0)
+SENSOR_TO_COMMAND_SIGN = (1, 1, 1)
+
+# Box 1 — vùng gần home vật lý, chỉ dùng để xác lập gốc và kiểm tra kết nối.
+#   M1: ±5°  |  M2: 0–5°  |  M3: -5–5°
+# Box 2 — vùng giữa, đã có dữ liệu logger nhưng chưa verify cơ khí.
+#   M1: ±10° |  M2: -5–15° |  M3: -5–10°
+# Box 3 — vùng xa hơn, cần verify cơ khí trước khi dùng cho vẽ.
+#   M1: ±10° |  M2: 15–30° |  M3: 10–25°
+
+VERIFIED_BOXES_DEG = (
+    ((-5, 5), (0, 5), (-5, 5)),          # [NEED_VERIFY] vùng gần home
+    ((-10, 10), (-5, 15), (-5, 10)),     # [NEED_VERIFY] vùng giữa
+    ((-10, 10), (15, 30), (10, 25)),     # [NEED_VERIFY] vùng xa hơn
+)
+
+HARDWARE_CALIBRATION = HardwareCalibration(
+    home_command_deg=HOME_COMMAND_DEG,
+    sensor_to_command_sign=SENSOR_TO_COMMAND_SIGN,
+    verified_boxes_deg=VERIFIED_BOXES_DEG,
+)
 DONE_TIMEOUT_SECONDS = 30.0
+HARDWARE_TEST_LIMIT_CDEG = 50
+
+
+def hardware_test_limit_error(start, target):
+    """Bound test commands to half a degree about the startup origin."""
+    if any(abs(value) > HARDWARE_TEST_LIMIT_CDEG for value in (*start, *target)):
+        return "Drawing test is limited to +/-0.50 degrees about startup zero."
+    return None
 
 
 def _within(low, high, limits):
@@ -90,8 +133,9 @@ def motion_limit_error(start_cdeg, target_cdeg, calibration):
 class HardwareMotionGuard:
     """Track the last commanded position on one calibrated serial connection."""
 
-    def __init__(self, calibration, confirm_zero=False):
+    def __init__(self, calibration, confirm_zero=False, *, test_mode=False):
         self.calibration = calibration
+        self.test_mode = test_mode
         self._confirm_zero = confirm_zero
         self._position = None
         self._move = None
@@ -105,6 +149,11 @@ class HardwareMotionGuard:
     def ready(self):
         return self._position is not None and not self.waiting
 
+    @property
+    def confirmed_position(self):
+        """Return the settled command pose in centidegrees."""
+        return self._position if self.ready else None
+
     def reset(self, connected):
         self._position = None
         self._move = None
@@ -113,15 +162,21 @@ class HardwareMotionGuard:
             return
 
         zero = (0, 0, 0)
-        error = motion_limit_error(zero, zero, self.calibration)
-        if error is None and not self._confirm_zero:
-            error = "Confirm the physical startup pose before sending commands."
+        error = (hardware_test_limit_error(zero, zero) if self.test_mode else
+                 motion_limit_error(zero, zero, self.calibration))
         if error is not None:
             self.invalidate_position(error)
-        else:
+            return
+
+        if self._confirm_zero:
+            # --confirm-hardware-zero: cho phép gửi $M,0,0,0,0 ngay
+            # để xác nhận robot đang ở gốc vật lý. Cờ chỉ dùng một lần.
+            self._confirm_zero = False
             self._position = zero
-        # Startup confirmation applies to the first connection only.
-        self._confirm_zero = False
+            return
+
+        # Normal connection hoặc reconnect: cần confirm gốc vật lý lại.
+        self.invalidate_position("Confirm the physical startup pose before sending commands.")
 
     def update(self, link, now):
         if self._position is None:
@@ -155,7 +210,10 @@ class HardwareMotionGuard:
         if (angles_rad.shape != (3,)
                 or any(not math.isfinite(a) or abs(a) > math.pi for a in angles_rad)):
             return "Invalid $M target angles."
-        return motion_limit_error(self._position, move_angles_centideg(angles_rad), self.calibration)
+        target = move_angles_centideg(angles_rad)
+        if self.test_mode:
+            return hardware_test_limit_error(self._position, target)
+        return motion_limit_error(self._position, target, self.calibration)
 
     def send(self, link, angles_rad, now):
         if not self.ready:

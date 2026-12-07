@@ -15,6 +15,7 @@ class HardwareHome:
         self._link = None
         self._request = None
         self._notice = None
+        self._skip_initial = False
 
     @property
     def waiting(self):
@@ -30,7 +31,9 @@ class HardwareHome:
         self._notice = None
         self.pose = None
         self.position_error = None
-        if link is not None:
+        if self._skip_initial:
+            self._skip_initial = False
+        elif link is not None:
             self.request(save=False)
 
     def request(self, *, save):

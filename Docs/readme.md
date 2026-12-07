@@ -5,6 +5,10 @@ file trong thư mục này được tách theo từng lớp trách nhiệm: tầ
 lệnh, tầng điều phối chuyển động, tầng driver phần cứng và các module cấu hình
 hoặc mở rộng.
 
+Checkout đang bật bài thử SG90 `motor4` sau khởi động. Xem mục
+[Thử riêng motor4](#15-thử-riêng-motor4-sg90-trên-pb0) trước khi build/nạp;
+ở chế độ này ba stepper giữ disable và lệnh chuyển động USB bị rút bỏ.
+
 ## 1. Cấu trúc tổng quan
 
 ```text
@@ -197,7 +201,7 @@ file này để phép đổi từ RPM/góc sang xung STEP vẫn đúng.
 | `Src/pid.c` | Đã tạo khung, chưa triển khai logic. | Có thể chứa hàm khởi tạo, reset và tính toán PID. |
 | `Inc/trajectory.h` | Đã tạo khung, chưa có API. | Dành cho tính toán quỹ đạo, ramp tốc độ hoặc profile chuyển động. |
 | `Src/trajectory.c` | Đã tạo khung, chưa triển khai logic. | Có thể chứa profile tăng/giảm tốc, giới hạn vận tốc và gia tốc. |
-| `Inc/servo.h`, `Src/servo.c` | Driver PWM cho servo SG90, chưa được nối vào luồng ứng dụng. | Khởi tạo với timer và kênh PWM do caller cung cấp, bật/tắt PWM và đổi góc sang giá trị compare. |
+| `Inc/servo.h`, `Src/servo.c` | Driver PWM cho SG90, dùng cho `motor4` trong bài thử riêng. | Caller sở hữu cấu hình timer, kênh và giới hạn compare. Hỗ trợ PWM thường và PWM bù qua API riêng; không tự chọn chân hoặc chạy bài thử. |
 
 Hai nhóm file này chưa tham gia vào luồng chạy hiện tại. Khi bổ sung, nên giữ
 chúng độc lập: `trajectory` chỉ tính quỹ đạo, `pid` chỉ tính điều khiển phản
@@ -292,3 +296,114 @@ hiệu chuẩn, chạy nét và xử lý lỗi.
 
 Xem [hướng dẫn PC](../pc_control/README.md#lưu-home-trên-stm32) để cấu hình
 dấu, xác lập gốc và sử dụng **Set Home** sau khi điều khiển bằng Manual.
+
+## 15. Thử riêng motor4 SG90 trên PB0
+
+`motor4` là đối tượng `Servo_t` private trong nhánh thử của `my_app.c`.
+CubeMX sở hữu PB0/TIM1_CH2N, partial remap TIM1, clock 72 MHz,
+prescaler 71, ARR 19999, PWM mode 1 và CHN polarity High. Vì đây là ngõ
+bù, dùng `Servo_StartComplementary()` / `Servo_StopComplementary()`, không
+dùng API start/stop PWM thường của thư viện.
+
+Chỉ bật CH2N, không bật CH2: theo RM0008 mục 14.3.11, ở cấu hình này ngõ N
+đi theo OC2REF khi CHN polarity High. Vì vậy phải dùng PWM1 để CCR2=1500
+tạo xung HIGH 1500 µs trong chu kỳ 20000 µs. PWM2 sẽ tạo HIGH 18500 µs,
+không phải xung lệnh servo. Hướng dẫn PWM2 ban đầu đã được sửa ngày
+2026-12-08 sau khi phát hiện điều kiện ngõ N chạy độc lập này.
+
+Các chế độ được chọn trong [my_app.h](../Mylib/Inc/my_app.h):
+
+| `MY_APP_SENSOR_MONITOR_ONLY` | `MY_APP_MOTOR4_TEST_ONLY` | Hành vi |
+|---:|---:|---|
+| 1 | 0 hoặc 1 | Chỉ đo AS5600 như trước; không khởi động PWM servo/stepper. |
+| 0 | 1 | Mặc định hiện tại: thử riêng motor4, lặp lên/xuống sau reset. |
+| 0 | 0 | Luồng điều khiển ba stepper qua USB như trước. |
+
+Bài thử motor4:
+
+1. Giữ EN cả ba stepper HIGH; không khởi tạo controller hoặc start STEP.
+2. Đặt mốc lệnh servo 0° (550 µs), bật PWM bù và đợi 500 ms.
+3. Tăng góc lệnh từng 1° mỗi 20 ms đến 90°, đợi 500 ms.
+4. Giảm từng 1° mỗi 20 ms về 0°, đợi thêm 500 ms rồi lặp lại từ bước 3.
+5. Giữ main/USB/watchdog hoạt động, không thực thi lệnh chuyển động USB.
+   Lỗi start PWM báo `motor4,error=PWM_START` và không tự retry.
+
+`MY_APP_MOTOR4_TEST_REPEAT=1` bật lặp liên tục 0° → 90° → 0° → 90° → …;
+đặt bằng `0` để chạy một chu kỳ rồi giữ PWM ở 0°, khi đó báo một lần
+`motor4,done` sau khi USB sẵn sàng. Reset bắt đầu lại từ mốc 0°.
+Mỗi lượt 90° mất 1800 ms, không tính thời gian chờ ở hai đầu.
+Không cần kết nối GUI/COM để bài thử chạy. Chế độ thử này rút bỏ cả STOP
+qua USB; muốn dừng chuyển động lặp, ngắt nguồn servo hoặc nạp bản chạy một lần.
+Đỡ/cố định cơ cấu nếu ba stepper không có lực giữ. Đóng nhánh SW5 nối
+PB0 với SERVO, cấp nguồn servo từ đường +5V đúng đầu nối và nối chung
+mass tín hiệu với STM32. Chưa có thao tác nạp board tự động trong thay đổi.
+
+Mốc 0° là góc lệnh phần mềm, không phải phép đo vị trí ban đầu. PWM lúc
+khởi động sẽ đưa servo về mốc này trước bài thử. `MY_APP_MOTOR4_UP_DIRECTION`
+mặc định `+1`; đặt `-1` để bắt đầu từ 90° và chạy 90° → 0° → 90°.
+`MY_APP_MOTOR4_TEST_DELTA_DEG=90` là biên độ bài thử hiện tại.
+
+Ứng dụng dùng `Servo_SetPulseTicks()` với giới hạn bài thử 500..2000 µs;
+đây là giới hạn pulse, không phải ánh xạ 0..180°. Mốc góc lệnh 90° gắn với
+`MY_APP_MOTOR4_REFERENCE_PULSE_US=1500` và `REFERENCE_DEG=90`. Hệ số riêng
+`MY_APP_MOTOR4_US_PER_DEG_NUM / MY_APP_MOTOR4_US_PER_DEG_DEN` mặc định
+1900/180 µs/độ; offset âm/dương được làm tròn đối xứng tới 1 µs.
+
+```text
+pulse_us = 1500 + round((angle_deg - 90) * 1900 / 180)
+0° → 550 µs; 90° → 1500 µs
+```
+
+Hệ số danh định lấy từ dải 500..2400 µs cho hành trình khoảng 180° trong
+[tài liệu SG90 tham khảo](https://handsontec.com/dataspecs/motor_fan/SG90-Servo.pdf).
+Bài thử hiện phát 550..1500 µs, không phát xung 2400 µs. Đây là hệ số
+danh định; chưa xác nhận servo đang lắp đã quay chính xác 90° hoặc cơ cấu
+có đủ hành trình. Kiểm tra khoảng trống cơ khí trước khi nạp bài thử này.
+
+Hiệu chuẩn bằng góc thực tế của tay đòn ở hai độ rộng xung gần mốc:
+`us_per_degree = delta_pulse_us / delta_angle_deg`. Ghi tỷ số đó vào NUM/DEN;
+ví dụ lệnh 90° chỉ đo được 80°, nhân NUM/DEN hiện tại với 90/80 và kiểm tra
+lại pulse ở cả hai đầu trước khi thử. Không tự tăng hệ số nếu tay đòn bị
+cản/tải hoặc nguồn sụt khi chạy. Pulse vượt 500..2000 µs báo
+`motor4,error=PWM_RANGE` và dừng
+bài thử trước khi ghi compare ngoài giới hạn.
+
+SG90 không có phản hồi góc ra MCU trong đường này; `done` chỉ xác nhận
+chuỗi lệnh và thời gian chờ. Ứng dụng dùng pulse đã hiệu chuẩn riêng,
+không dùng ánh xạ mặc định của `Servo_SetAngle()` cho bài thử motor4.
+
+Thư viện `servo.h/.c` tham khảo hai mẫu Servo Arduino/LeafLabs do user gửi,
+viết bằng C/HAL cho STM32F103; không sử dụng `analogWrite()`, class C++,
+hoặc các hệ số bù/prescaler đặc thù STM32F4 trong mẫu. CubeMX vẫn sở hữu
+pin, clock và timer: đếm lên 1 us/tick, PWM 20 ms. Các API:
+
+| API | Hành vi |
+|---|---|
+| `Servo_Init()` | Chỉ gán handle/channel và giới hạn mặc định 544..2400 us; không ghi CCR hoặc bật PWM. |
+| `Servo_SetAngle()` | Ánh xạ 0..180 độ theo giới hạn trong handle, clamp góc >180; dùng phép chia nguyên. |
+| `Servo_SetPulseMicroseconds()` | Ghi xung us, clamp về giới hạn trong handle như mẫu `writeMicroseconds()`. |
+| `Servo_SetPulseTicks()` | Ghi compare raw; từ chối ngoài giới hạn để app motor4 phát hiện lỗi. |
+| `Servo_GetPulseMicroseconds()` | Đọc CCR lệnh ra con trỏ output; không đo pulse tại đầu nối. |
+| `Servo_GetAngle()` | Đổi CCR sang góc lệnh 0..180 theo giới hạn trong handle, làm tròn tới độ gần nhất. |
+| `Servo_StartComplementary()` / `Servo_StopComplementary()` | Bật/tắt TIM1_CH2N qua HAL; API thường vẫn dành cho CHx. |
+
+API ghi/đọc pulse báo `HAL_ERROR` khi handle hoặc giới hạn không hợp lệ;
+API đọc giữ output cũ nếu lỗi. Giới hạn phải thỏa `0 < min < max < 20000`.
+Mặc định 544..2400 us cho 0°=544, 90°=1472 và 180°=2400 us; không mặc định
+90°=1500 us. App ghi đè giới hạn thành 500..2000 us và tiếp tục dùng công
+thức tham chiếu 90°=1500 us riêng ở trên. Vì vậy `Servo_GetAngle()` trên
+handle motor4 không thay thế tọa độ lệnh do app tính hoặc phép đo AS5600.
+Driver không reset/thay đổi tần số timer, không tạo ISR hay cấp phát động.
+
+Host test dùng fake HAL/clock, kiểm tra PWM bù, ánh xạ compare, hai chiều,
+lỗi start, tick wrap, giữ ba EN HIGH, chạy khi USB chưa sẵn sàng,
+lặp nhiều chu kỳ hoặc dừng sau một chu kỳ theo cấu hình:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tests/firmware/run_motor4_tests.ps1
+make -C Debug -j4 all
+arm-none-eabi-size Debug/ProjectCDT.elf
+```
+
+Chạy tại gốc repository; script host cần `gcc` trong PATH, ghi executable
+vào `output_agent/`. Test host không xác nhận dạng xung điện hoặc cơ khí.

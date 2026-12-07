@@ -1,6 +1,6 @@
 /**
  * @file    my_app.c
- * @brief   Đo AS5600 hoặc điều khiển motor qua USB CDC theo cấu hình build.
+ * @brief Đo AS5600, thử motor4 hoặc điều khiển qua USB theo cấu hình build.
  * @author  Lap4all
  * @date    2026-06-10
  */
@@ -126,6 +126,180 @@ void my_app_process(void)
     }
     s_sensor_last_tick_ms = now_ms;
     prv_SendSensorSample(now_ms);
+}
+
+#elif (MY_APP_MOTOR4_TEST_ONLY == MY_APP_MODULE_ENABLED)
+
+#include "command.h"
+#include "servo.h"
+#include "tim.h"
+
+/** @brief SG90 connected to PB0 through TIM1_CH2N. */
+static Servo_t motor4;
+
+/** @brief Motor4 test phases, advanced only from the main loop. */
+typedef enum
+{
+    MOTOR4_TEST_HOME_SETTLE = 0,
+    MOTOR4_TEST_UP,
+    MOTOR4_TEST_RAISED_SETTLE,
+    MOTOR4_TEST_DOWN,
+    MOTOR4_TEST_FINAL_SETTLE,
+    MOTOR4_TEST_DONE,
+    MOTOR4_TEST_ERROR
+} Motor4_TestState_t;
+
+static Motor4_TestState_t s_motor4_state;
+static uint8_t s_motor4_angle_deg;
+static uint32_t s_motor4_last_tick_ms;
+static bool s_motor4_reported;
+static const char *s_motor4_error_text;
+static const uint8_t s_motor4_raised_deg =
+    (uint8_t)((int32_t)MY_APP_MOTOR4_HOME_DEG +
+              MY_APP_MOTOR4_UP_DIRECTION *
+              (int32_t)MY_APP_MOTOR4_TEST_DELTA_DEG);
+
+_Static_assert((MY_APP_MOTOR4_US_PER_DEG_NUM > 0) &&
+               (MY_APP_MOTOR4_US_PER_DEG_DEN > 0) &&
+               (MY_APP_MOTOR4_US_PER_DEG_DEN <= INT32_MAX) &&
+               (MY_APP_MOTOR4_US_PER_DEG_NUM <=
+                (INT32_MAX - MY_APP_MOTOR4_REFERENCE_PULSE_US -
+                 MY_APP_MOTOR4_US_PER_DEG_DEN / 2U) /
+                SERVO_MAX_ANGLE), "motor4 pulse calibration is invalid");
+
+static bool prv_Motor4SetAngle(uint8_t angle_deg)
+{
+    if (angle_deg > SERVO_MAX_ANGLE)
+    {
+        return false;
+    }
+    int32_t delta_deg = (int32_t)angle_deg -
+                        (int32_t)MY_APP_MOTOR4_REFERENCE_DEG;
+    int32_t offset = delta_deg * (int32_t)MY_APP_MOTOR4_US_PER_DEG_NUM;
+    int32_t half_den = (int32_t)MY_APP_MOTOR4_US_PER_DEG_DEN / 2;
+    offset += (offset >= 0) ? half_den : -half_den;
+    int32_t pulse_us = (int32_t)MY_APP_MOTOR4_REFERENCE_PULSE_US +
+                       offset / (int32_t)MY_APP_MOTOR4_US_PER_DEG_DEN;
+    if ((pulse_us < (int32_t)MY_APP_MOTOR4_MIN_PULSE_US) ||
+        (pulse_us > (int32_t)MY_APP_MOTOR4_MAX_PULSE_US))
+    {
+        return false;
+    }
+    return Servo_SetPulseTicks(&motor4, (uint16_t)pulse_us) == HAL_OK;
+}
+
+static void prv_Motor4Report(void)
+{
+    if (s_motor4_reported || !Command_UsbIsReady())
+    {
+        return;
+    }
+    if (s_motor4_state == MOTOR4_TEST_DONE)
+    {
+        Command_UsbSendText("motor4,done\r\n");
+        s_motor4_reported = true;
+    }
+    else if (s_motor4_state == MOTOR4_TEST_ERROR)
+    {
+        Command_UsbSendText(s_motor4_error_text);
+        s_motor4_reported = true;
+    }
+}
+
+static void prv_Motor4Step(void)
+{
+    if (s_motor4_state == MOTOR4_TEST_FINAL_SETTLE)
+    {
+        s_motor4_state = (MY_APP_MOTOR4_TEST_REPEAT == MY_APP_MODULE_ENABLED) ?
+                        MOTOR4_TEST_UP : MOTOR4_TEST_DONE;
+        return;
+    }
+    if (s_motor4_state == MOTOR4_TEST_HOME_SETTLE)
+    {
+        s_motor4_state = MOTOR4_TEST_UP;
+        return;
+    }
+    if (s_motor4_state == MOTOR4_TEST_RAISED_SETTLE)
+    {
+        s_motor4_state = MOTOR4_TEST_DOWN;
+        return;
+    }
+
+    int32_t direction = MY_APP_MOTOR4_UP_DIRECTION;
+    if (s_motor4_state == MOTOR4_TEST_DOWN)
+    {
+        direction = -direction;
+    }
+    uint8_t angle_deg = (uint8_t)((int32_t)s_motor4_angle_deg + direction);
+    if (!prv_Motor4SetAngle(angle_deg))
+    {
+        s_motor4_error_text = "motor4,error=PWM_RANGE\r\n";
+        s_motor4_state = MOTOR4_TEST_ERROR;
+        return;
+    }
+    s_motor4_angle_deg = angle_deg;
+    if ((s_motor4_state == MOTOR4_TEST_UP) &&
+        (s_motor4_angle_deg == s_motor4_raised_deg))
+    {
+        s_motor4_state = MOTOR4_TEST_RAISED_SETTLE;
+    }
+    else if ((s_motor4_state == MOTOR4_TEST_DOWN) &&
+             (s_motor4_angle_deg == MY_APP_MOTOR4_HOME_DEG))
+    {
+        s_motor4_state = MOTOR4_TEST_FINAL_SETTLE;
+    }
+}
+
+void my_app_init(void)
+{
+    HAL_GPIO_WritePin(EN_1_GPIO_Port, EN_1_Pin, GPIO_PIN_SET);
+    HAL_GPIO_WritePin(EN_2_GPIO_Port, EN_2_Pin, GPIO_PIN_SET);
+    HAL_GPIO_WritePin(EN_3_GPIO_Port, EN_3_Pin, GPIO_PIN_SET);
+    Servo_Init(&motor4, &htim1, TIM_CHANNEL_2);
+    motor4.min_period = MY_APP_MOTOR4_MIN_PULSE_US;
+    motor4.max_period = MY_APP_MOTOR4_MAX_PULSE_US;
+    s_motor4_angle_deg = MY_APP_MOTOR4_HOME_DEG;
+    s_motor4_reported = false;
+    s_motor4_error_text = "motor4,error=PWM_RANGE\r\n";
+    s_motor4_state = MOTOR4_TEST_ERROR;
+    if (!prv_Motor4SetAngle(s_motor4_angle_deg))
+    {
+        return;
+    }
+    s_motor4_error_text = "motor4,error=PWM_START\r\n";
+    s_motor4_state = (Servo_StartComplementary(&motor4) == HAL_OK) ?
+                    MOTOR4_TEST_HOME_SETTLE : MOTOR4_TEST_ERROR;
+    s_motor4_last_tick_ms = HAL_GetTick();
+}
+
+void my_app_process(void)
+{
+    char line[COMMAND_USB_RX_BUFFER_SIZE];
+
+    /* Test mode owns motor4 only; never forward incoming stepper commands. */
+    (void)USB_RX_GetLine(line, sizeof(line));
+    if ((s_motor4_state == MOTOR4_TEST_DONE) ||
+        (s_motor4_state == MOTOR4_TEST_ERROR))
+    {
+        prv_Motor4Report();
+        return;
+    }
+
+    uint32_t interval_ms = MY_APP_MOTOR4_STEP_PERIOD_MS;
+    if ((s_motor4_state == MOTOR4_TEST_HOME_SETTLE) ||
+        (s_motor4_state == MOTOR4_TEST_RAISED_SETTLE) ||
+        (s_motor4_state == MOTOR4_TEST_FINAL_SETTLE))
+    {
+        interval_ms = MY_APP_MOTOR4_SETTLE_MS;
+    }
+    uint32_t now_ms = HAL_GetTick();
+    if ((uint32_t)(now_ms - s_motor4_last_tick_ms) < interval_ms)
+    {
+        return;
+    }
+    s_motor4_last_tick_ms = now_ms;
+    prv_Motor4Step();
+    prv_Motor4Report();
 }
 
 #elif (MY_APP_SENSOR_MONITOR_ONLY == MY_APP_MODULE_DISABLED)

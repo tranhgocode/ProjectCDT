@@ -16,6 +16,56 @@
 /** @brief Bật một tính năng firmware tùy chọn lúc biên dịch. */
 #define MY_APP_MODULE_ENABLED                   1U
 
+/** @brief Test motor4 after boot; keep the three steppers disabled. */
+#ifndef MY_APP_MOTOR4_TEST_ONLY
+#define MY_APP_MOTOR4_TEST_ONLY                  MY_APP_MODULE_ENABLED
+#endif
+
+#if ((MY_APP_MOTOR4_TEST_ONLY != 0U) && (MY_APP_MOTOR4_TEST_ONLY != 1U))
+#error "MY_APP_MOTOR4_TEST_ONLY must be 0 or 1"
+#endif
+
+/** @brief Repeat the up/down test; set to 0 for one cycle after boot. */
+#ifndef MY_APP_MOTOR4_TEST_REPEAT
+#define MY_APP_MOTOR4_TEST_REPEAT                MY_APP_MODULE_ENABLED
+#endif
+
+#if ((MY_APP_MOTOR4_TEST_REPEAT != 0U) && (MY_APP_MOTOR4_TEST_REPEAT != 1U))
+#error "MY_APP_MOTOR4_TEST_REPEAT must be 0 or 1"
+#endif
+
+/** @brief Pulse limits for the local test, not full-travel calibration. */
+#define MY_APP_MOTOR4_MIN_PULSE_US               500U
+#define MY_APP_MOTOR4_MAX_PULSE_US               2000U
+#define MY_APP_MOTOR4_REFERENCE_PULSE_US         1500U
+#define MY_APP_MOTOR4_REFERENCE_DEG              90U
+
+/** @brief Nominal 1900 us / 180 deg slope; calibrate on the actual SG90. */
+#ifndef MY_APP_MOTOR4_US_PER_DEG_NUM
+#define MY_APP_MOTOR4_US_PER_DEG_NUM             1900U
+#endif
+#ifndef MY_APP_MOTOR4_US_PER_DEG_DEN
+#define MY_APP_MOTOR4_US_PER_DEG_DEN             180U
+#endif
+
+#define MY_APP_MOTOR4_TEST_DELTA_DEG             90U
+
+/** @brief +1 sweeps 0 -> 90 -> 0; -1 sweeps 90 -> 0 -> 90. */
+#ifndef MY_APP_MOTOR4_UP_DIRECTION
+#define MY_APP_MOTOR4_UP_DIRECTION               1
+#endif
+
+#if ((MY_APP_MOTOR4_UP_DIRECTION != 1) && (MY_APP_MOTOR4_UP_DIRECTION != -1))
+#error "MY_APP_MOTOR4_UP_DIRECTION must be 1 or -1"
+#endif
+
+/** @brief Starting command angle; calibration stays anchored at 90 degrees. */
+#define MY_APP_MOTOR4_HOME_DEG \
+    ((MY_APP_MOTOR4_UP_DIRECTION == 1) ? 0U : 90U)
+
+#define MY_APP_MOTOR4_STEP_PERIOD_MS             20U
+#define MY_APP_MOTOR4_SETTLE_MS                  500U
+
 /** @brief Chỉ đo AS5600; giữ driver motor tắt và bỏ qua lệnh chuyển động. */
 #ifndef MY_APP_SENSOR_MONITOR_ONLY
 #define MY_APP_SENSOR_MONITOR_ONLY              MY_APP_MODULE_DISABLED
@@ -131,7 +181,7 @@ _Static_assert((MY_APP_SENSOR_MONITOR_ONLY == MY_APP_MODULE_DISABLED) ||
 #define MY_APP_KALMAN_FAST_TRACK_CDEG           1000.0f
 
 /**
- * @brief  Khởi tạo ứng dụng theo chế độ đo hoặc điều khiển đã chọn.
+ * @brief Khởi tạo chế độ đo, thử motor4 hoặc điều khiển đã chọn.
  */
 void my_app_init(void);
 

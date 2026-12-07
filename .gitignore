@@ -65,6 +65,7 @@ htmlcov/
 /Docs/plans.md
 output_agent/*
 /graphify-out/
+/tests/*
 
 # Editors and operating systems
 /.vscode/

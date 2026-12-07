@@ -16,6 +16,9 @@
 #include "TMC2209.h"
 #include "my_config.h"
 
+#define TMC2209_REPLY_MASTER_ADDR 0xFFU
+#define TMC2209_UART_BUS_IDLE_MS  1U
+
 /* Private functions -------------------------------------------------------- */
 
 /**
@@ -83,14 +86,13 @@ TMC2209_StatusTypeDef TMC2209_WriteReg(TMC2209_HandleTypeDef *hmotor,
  * @param[out] value_out: Noi luu gia tri 32-bit doc duoc.
  * @return Trang thai giao tiep UART hoac CRC.
  *
- * @note TMC2209 echo lai 4 byte request truoc khi tra ve reply 8 byte.
+ * @note Trên bus một dây, USART có thể nhận lại chính byte vừa gửi.
  */
 TMC2209_StatusTypeDef TMC2209_ReadReg(TMC2209_HandleTypeDef *hmotor,
                                       uint8_t reg_addr,
                                       uint32_t *value_out)
 {
     uint8_t req[TMC2209_READ_REQ_LEN];
-    uint8_t echo[TMC2209_READ_REQ_LEN];
     uint8_t reply[TMC2209_READ_REPLY_LEN];
 
     req[0] = TMC2209_SYNC_BYTE;
@@ -98,22 +100,40 @@ TMC2209_StatusTypeDef TMC2209_ReadReg(TMC2209_HandleTypeDef *hmotor,
     req[2] = reg_addr & 0x7FU;  /* Bit write = 0. */
     req[3] = _TMC2209_CalcCRC(req, 3);
 
-    HAL_StatusTypeDef ret;
+    // Chờ driver nhả bus rồi xóa echo/overrun còn lại từ lần gửi trước.
+    HAL_Delay(TMC2209_UART_BUS_IDLE_MS);
+    __HAL_UART_CLEAR_OREFLAG(TMC2209_UART);
+    for (uint8_t i = 0U; i < TMC2209_READ_REQ_LEN; i++)
+    {
+        HAL_StatusTypeDef ret = HAL_UART_Transmit(TMC2209_UART, &req[i],
+                                                 1U, TMC2209_UART_TIMEOUT);
+        if (ret != HAL_OK)
+        {
+            return ret == HAL_TIMEOUT ? TMC2209_TIMEOUT : TMC2209_ERROR;
+        }
+        // STM32F103 chỉ giữ một byte chưa đọc trong thanh ghi nhận.
+        if (__HAL_UART_GET_FLAG(TMC2209_UART, UART_FLAG_RXNE) != 0U)
+        {
+            (void)__HAL_UART_FLUSH_DRREGISTER(TMC2209_UART);
+        }
+    }
 
-    ret = HAL_UART_Transmit(TMC2209_UART, req, TMC2209_READ_REQ_LEN, TMC2209_UART_TIMEOUT);
-    if (ret == HAL_TIMEOUT) return TMC2209_TIMEOUT;
-    if (ret != HAL_OK)      return TMC2209_ERROR;
-
-    ret = HAL_UART_Receive(TMC2209_UART, echo, TMC2209_READ_REQ_LEN, TMC2209_UART_TIMEOUT);
-    if (ret == HAL_TIMEOUT) return TMC2209_TIMEOUT;
-    if (ret != HAL_OK)      return TMC2209_ERROR;
-
-    ret = HAL_UART_Receive(TMC2209_UART, reply, TMC2209_READ_REPLY_LEN, TMC2209_UART_TIMEOUT);
-    if (ret == HAL_TIMEOUT) return TMC2209_TIMEOUT;
-    if (ret != HAL_OK)      return TMC2209_ERROR;
-
-    uint8_t crc_calc = _TMC2209_CalcCRC(reply, 7);
-    if (crc_calc != reply[7]) return TMC2209_CRC_ERROR;
+    HAL_StatusTypeDef ret = HAL_UART_Receive(TMC2209_UART, reply,
+                                            TMC2209_READ_REPLY_LEN,
+                                            TMC2209_UART_TIMEOUT);
+    if (ret != HAL_OK)
+    {
+        return ret == HAL_TIMEOUT ? TMC2209_TIMEOUT : TMC2209_ERROR;
+    }
+    if (_TMC2209_CalcCRC(reply, 7U) != reply[7])
+    {
+        return TMC2209_CRC_ERROR;
+    }
+    if (reply[0] != TMC2209_SYNC_BYTE || reply[1] != TMC2209_REPLY_MASTER_ADDR ||
+        reply[2] != req[2])
+    {
+        return TMC2209_ERROR;
+    }
 
     *value_out = ((uint32_t)reply[3] << 24)
                | ((uint32_t)reply[4] << 16)
@@ -205,7 +225,7 @@ TMC2209_StatusTypeDef TMC2209_Init(TMC2209_HandleTypeDef *hmotor)
      *   mstep_reg_select = 1: Chon microstep qua register.
      *   multistep_filt   = 1: Bat bo loc nhieu STEP.
      */
-    hmotor->reg_gconf = (1U << 6) | (1U << 7) | (1U << 8);
+    hmotor->reg_gconf = (1U << 6) | TMC2209_GCONF_MSTEP_REG_SELECT | (1U << 8);
     ret = TMC2209_WriteReg(hmotor, TMC2209_REG_GCONF, hmotor->reg_gconf);
     if (ret != TMC2209_OK) return ret;
 
@@ -217,7 +237,7 @@ TMC2209_StatusTypeDef TMC2209_Init(TMC2209_HandleTypeDef *hmotor)
      *   toff  [3:0]   = 3, khac 0 de bat driver.
      */
     uint8_t mres = _TMC2209_MicrostepToMRES(hmotor->microstep);
-    hmotor->reg_chopconf = ((uint32_t)mres << 24)
+    hmotor->reg_chopconf = ((uint32_t)mres << TMC2209_CHOPCONF_MRES_SHIFT)
                          | (0x01U << 15)    /* tbl=01 */
                          | (4U    <<  4)    /* hstrt=4 */
                          | (3U         );   /* toff=3  */
@@ -282,8 +302,9 @@ TMC2209_StatusTypeDef TMC2209_SetMicrostep(TMC2209_HandleTypeDef *hmotor,
     uint8_t mres = _TMC2209_MicrostepToMRES(microstep);
 
     /* Chi cap nhat MRES de giu nguyen cac bit chopper khac trong cache. */
-    hmotor->reg_chopconf &= ~(0x0FUL << 24);                   /* Xoa MRES cu. */
-    hmotor->reg_chopconf |=  ((uint32_t)mres << 24);           /* Ghi MRES moi. */
+    hmotor->reg_chopconf &=
+        ~(TMC2209_CHOPCONF_MRES_MASK << TMC2209_CHOPCONF_MRES_SHIFT);
+    hmotor->reg_chopconf |= (uint32_t)mres << TMC2209_CHOPCONF_MRES_SHIFT;
 
     return TMC2209_WriteReg(hmotor, TMC2209_REG_CHOPCONF, hmotor->reg_chopconf);
 }
@@ -383,10 +404,18 @@ TMC2209_StatusTypeDef TMC2209_Start(TMC2209_HandleTypeDef *hmotor)
     if (hmotor->enable_state == TMC2209_DISABLE)
         TMC2209_Enable(hmotor);
 
-    HAL_StatusTypeDef ret = HAL_TIM_PWM_Start_IT(hmotor->htim, hmotor->tim_channel);
-    if (ret != HAL_OK) return TMC2209_ERROR;
-
+    // Nạp CCR preload và bắt đầu một chu kỳ PWM đầy đủ từ CNT=0.
+    (void)HAL_TIM_GenerateEvent(hmotor->htim, TIM_EVENTSOURCE_UPDATE);
+    __HAL_TIM_SET_COUNTER(hmotor->htim, 0U);
+    __HAL_TIM_CLEAR_FLAG(hmotor->htim, TIM_FLAG_UPDATE |
+                        (TIM_FLAG_CC1 << (hmotor->tim_channel >> 2U)));
     hmotor->state = TMC2209_RUNNING;
+    HAL_StatusTypeDef ret = HAL_TIM_PWM_Start_IT(hmotor->htim, hmotor->tim_channel);
+    if (ret != HAL_OK)
+    {
+        hmotor->state = TMC2209_STOPPED;
+        return TMC2209_ERROR;
+    }
     return TMC2209_OK;
 }
 

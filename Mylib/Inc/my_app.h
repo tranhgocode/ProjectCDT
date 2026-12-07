@@ -18,7 +18,7 @@
 
 /** @brief Chỉ đo AS5600; giữ driver motor tắt và bỏ qua lệnh chuyển động. */
 #ifndef MY_APP_SENSOR_MONITOR_ONLY
-#define MY_APP_SENSOR_MONITOR_ONLY              MY_APP_MODULE_ENABLED
+#define MY_APP_SENSOR_MONITOR_ONLY              MY_APP_MODULE_DISABLED
 #endif
 
 /* Từ chối cấu hình sai thay vì vô tình biên dịch nhánh điều khiển motor. */
@@ -39,15 +39,15 @@ _Static_assert((MY_APP_SENSOR_MONITOR_ONLY == MY_APP_MODULE_DISABLED) ||
  * Increment the revision whenever the fixed command zero, signs, or gearing
  * change so a Home saved in the old coordinate system cannot be recalled. */
 #ifndef MY_APP_HOME_SENSOR1_SIGN
-#define MY_APP_HOME_SENSOR1_SIGN                0
+#define MY_APP_HOME_SENSOR1_SIGN                1
 #endif
 #ifndef MY_APP_HOME_SENSOR2_SIGN
-#define MY_APP_HOME_SENSOR2_SIGN                0
+#define MY_APP_HOME_SENSOR2_SIGN                1
 #endif
 #ifndef MY_APP_HOME_SENSOR3_SIGN
-#define MY_APP_HOME_SENSOR3_SIGN                0
+#define MY_APP_HOME_SENSOR3_SIGN                1
 #endif
-#define MY_APP_HOME_CALIBRATION_REVISION        1U
+#define MY_APP_HOME_CALIBRATION_REVISION        2U
 
 /** @brief Chỉ dùng đơn vị thô của AS5600; bỏ qua chuyển đổi float độ/radian. */
 #define MY_APP_AS5600_FLOAT_UNITS               MY_APP_MODULE_DISABLED

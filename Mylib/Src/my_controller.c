@@ -16,6 +16,7 @@
 #include <math.h>
 #include <stdbool.h>
 #include <stdint.h>
+#include <stdlib.h>
 
 TMC2209_HandleTypeDef motor1; /**< Driver TMC2209 thứ nhất. */
 TMC2209_HandleTypeDef motor2; /**< Driver TMC2209 thứ hai. */
@@ -149,6 +150,22 @@ static Traj_Handle_t s_traj2;        /**< Quỹ đạo hình thang motor2. */
 static Traj_Handle_t s_traj3;        /**< Quỹ đạo hình thang motor3. */
 static bool s_trap_active;           /**< true khi đang chạy profile hình thang. */
 static uint32_t s_trap_last_tick_ms; /**< Thời điểm tick gần nhất, ms. */
+static int32_t s_trap_steps[3];      /**< Vị trí STEP tuyệt đối đã ra lệnh. */
+static bool s_trap_failed;
+static uint32_t s_trap_start_tick_ms;
+#define MY_CONTROLLER_TRAP_TIMEOUT_MS 25000U
+static const uint32_t s_trap_scale_num[3] = {
+    MY_APP_MOTOR1_STEP_SCALE_NUM, MY_APP_MOTOR2_STEP_SCALE_NUM,
+    MY_APP_MOTOR3_STEP_SCALE_NUM
+};
+static const uint32_t s_trap_scale_den[3] = {
+    MY_APP_MOTOR1_STEP_SCALE_DEN, MY_APP_MOTOR2_STEP_SCALE_DEN,
+    MY_APP_MOTOR3_STEP_SCALE_DEN
+};
+static const TMC2209_DirectionTypeDef s_trap_forward_dir[3] = {
+    MY_APP_MOTOR1_FORWARD_DIR, MY_APP_MOTOR2_FORWARD_DIR,
+    MY_APP_MOTOR3_FORWARD_DIR
+};
 
 static bool prv_IsTca9548aAddress(uint8_t device_address);
 static int8_t prv_I2cWrite(uint8_t device_address,
@@ -1312,10 +1329,19 @@ static uint32_t prv_TrapVelToHz(float vel_dps, uint32_t steps_per_turn)
 }
 
 /**
- * @brief  Bắt đầu di chuyển ba motor bằng profile vận tốc hình thang đồng nhất.
- *
- * Đồng nhất vận tốc: motor đi ngắn hơn được scale v_max và acc xuống tỉ lệ
- * với (delta_riêng / delta_max), đảm bảo cả ba hoàn thành cùng thời điểm.
+ * @brief Đổi vị trí khớp sang STEP đầu ra, làm tròn một lần sau tỉ số truyền.
+ */
+static int32_t prv_TrapPositionSteps(TMC2209_HandleTypeDef *motor,
+                                    float position_deg, uint8_t axis)
+{
+    float steps = position_deg * (float)motor->steps_per_rev *
+                  (float)motor->microstep * (float)s_trap_scale_num[axis] /
+                  (360.0f * (float)s_trap_scale_den[axis]);
+    return (int32_t)(steps + ((steps < 0.0f) ? -0.5f : 0.5f));
+}
+
+/**
+ * @brief Khởi tạo ba profile và lưới STEP tuyệt đối từ vị trí lệnh hiện tại.
  */
 MyController_Status_t MyController_StartTrapMove(
     const MyController_ThreeMotorMoveCommand_t *command,
@@ -1352,15 +1378,19 @@ MyController_Status_t MyController_StartTrapMove(
     context->motor1_delta_cdeg = command->motor1_angle_cdeg - s_motor1_current_cdeg;
     context->motor2_delta_cdeg = command->motor2_angle_cdeg - s_motor2_current_cdeg;
     context->motor3_delta_cdeg = command->motor3_angle_cdeg - s_motor3_current_cdeg;
-    context->motor1_target_steps = prv_ScaleMotorSteps(
-        prv_CalculateMotorStepsFromCdeg(&motor1, context->motor1_delta_cdeg),
-        MY_CONTROLLER_MOTOR1_STEP_SCALE_NUM, MY_CONTROLLER_MOTOR1_STEP_SCALE_DEN);
-    context->motor2_target_steps = prv_ScaleMotorSteps(
-        prv_CalculateMotorStepsFromCdeg(&motor2, context->motor2_delta_cdeg),
-        MY_CONTROLLER_MOTOR2_STEP_SCALE_NUM, MY_CONTROLLER_MOTOR2_STEP_SCALE_DEN);
-    context->motor3_target_steps = prv_ScaleMotorSteps(
-        prv_CalculateMotorStepsFromCdeg(&motor3, context->motor3_delta_cdeg),
-        MY_CONTROLLER_MOTOR3_STEP_SCALE_NUM, MY_CONTROLLER_MOTOR3_STEP_SCALE_DEN);
+    s_trap_failed = false;
+    s_trap_steps[0] = prv_TrapPositionSteps(&motor1,
+                                          s_motor1_current_cdeg / 100.0f, 0U);
+    s_trap_steps[1] = prv_TrapPositionSteps(&motor2,
+                                          s_motor2_current_cdeg / 100.0f, 1U);
+    s_trap_steps[2] = prv_TrapPositionSteps(&motor3,
+                                          s_motor3_current_cdeg / 100.0f, 2U);
+    context->motor1_target_steps = (uint32_t)abs(prv_TrapPositionSteps(
+        &motor1, command->motor1_angle_cdeg / 100.0f, 0U) - s_trap_steps[0]);
+    context->motor2_target_steps = (uint32_t)abs(prv_TrapPositionSteps(
+        &motor2, command->motor2_angle_cdeg / 100.0f, 1U) - s_trap_steps[1]);
+    context->motor3_target_steps = (uint32_t)abs(prv_TrapPositionSteps(
+        &motor3, command->motor3_angle_cdeg / 100.0f, 2U) - s_trap_steps[2]);
 
     /* Tính quãng đường tuyệt đối từng motor để tìm motor đi xa nhất. */
     delta1_deg = (float)context->motor1_delta_cdeg / 100.0f;
@@ -1379,7 +1409,9 @@ MyController_Status_t MyController_StartTrapMove(
         dist_max = abs3;
     }
 
-    if (dist_max < 0.01f)
+    if ((context->motor1_delta_cdeg == 0) &&
+        (context->motor2_delta_cdeg == 0) &&
+        (context->motor3_delta_cdeg == 0))
     {
         /* Cả ba motor đã ở đích, không cần di chuyển. */
         s_trap_active = false;
@@ -1417,112 +1449,79 @@ MyController_Status_t MyController_StartTrapMove(
 
     s_trap_active = true;
     s_trap_last_tick_ms = HAL_GetTick();
+    s_trap_start_tick_ms = s_trap_last_tick_ms;
 
     return MY_CONTROLLER_OK;
 }
 
+/* Tính STEP từ vị trí tích lũy để giữ phần lẻ giữa các tick và lệnh. */
+static bool prv_TrapProcessAxis(TMC2209_HandleTypeDef *motor,
+                                Traj_Handle_t *traj, uint8_t axis)
+{
+    float position = Traj_Update(traj, MY_CONTROLLER_TRAP_DT_S);
+    int32_t target = prv_TrapPositionSteps(motor, position, axis);
+    int32_t delta = target - s_trap_steps[axis];
+    uint32_t steps_per_turn =
+        (uint32_t)motor->steps_per_rev * (uint32_t)motor->microstep *
+        s_trap_scale_num[axis] / s_trap_scale_den[axis];
+
+    if (delta == 0)
+    {
+        return true;
+    }
+    TMC2209_StatusTypeDef status = TMC2209_MoveSteps(
+        motor, (uint32_t)abs(delta),
+        prv_GetThreeMotorDirection(delta, s_trap_forward_dir[axis]),
+        prv_TrapVelToHz(traj->v_cur_dps, steps_per_turn));
+    if (status != TMC2209_OK)
+    {
+        return false;
+    }
+    s_trap_steps[axis] = target;
+    return true;
+}
+
 /**
- * @brief  Cập nhật profile hình thang và ra lệnh motor theo chu kỳ 20 ms.
- *
- * Mỗi tick: tính delta vị trí từ trajectory → số bước → tần số → MoveSteps.
- * Dừng motor cũ trước khi phát lệnh mới để tránh tích lũy bước thừa.
+ * @brief Cập nhật profile, chờ phát đủ STEP trước khi tiếp tục hoặc báo xong.
  */
 void MyController_TrapProcess(void)
 {
-    uint32_t now_ms;
-    float prev_pos_deg;
-    float new_pos_deg;
-    int32_t delta_cdeg;
-    uint32_t steps;
-    uint32_t hz;
-    uint32_t steps_per_turn;
-
     if (s_trap_active == false)
     {
         return;
     }
-
-    now_ms = HAL_GetTick();
+    if ((HAL_GetTick() - s_trap_start_tick_ms) >= MY_CONTROLLER_TRAP_TIMEOUT_MS)
+    {
+        prv_StopThreeMotors();
+        s_trap_failed = true;
+        s_trap_active = false;
+        return;
+    }
+    // Callback PWM chịu trách nhiệm kết thúc từng đợt xung.
+    if ((motor1.state == TMC2209_RUNNING) ||
+        (motor2.state == TMC2209_RUNNING) ||
+        (motor3.state == TMC2209_RUNNING))
+    {
+        return;
+    }
+    if (Traj_IsDone(&s_traj1) && Traj_IsDone(&s_traj2) &&
+        Traj_IsDone(&s_traj3))
+    {
+        s_trap_active = false;
+        return;
+    }
+    uint32_t now_ms = HAL_GetTick();
     if ((now_ms - s_trap_last_tick_ms) < MY_CONTROLLER_TRAP_TICK_MS)
     {
         return;
     }
     s_trap_last_tick_ms = now_ms;
-
-    /* --- Motor 1 --- */
-    /* Output steps per turn = motor_steps × gear_ratio(NUM/DEN) để hz khớp
-     * với output velocity: hz = v_output × output_steps_per_turn / 360. */
-    steps_per_turn = (uint32_t)(((uint64_t)motor1.steps_per_rev *
-                                 (uint64_t)motor1.microstep *
-                                 MY_CONTROLLER_MOTOR1_STEP_SCALE_NUM) /
-                                MY_CONTROLLER_MOTOR1_STEP_SCALE_DEN);
-    prev_pos_deg = s_traj1.current_pos;
-    new_pos_deg = Traj_Update(&s_traj1, MY_CONTROLLER_TRAP_DT_S);
-    delta_cdeg = (int32_t)((new_pos_deg - prev_pos_deg) * 100.0f);
-    steps = prv_ScaleMotorSteps(
-        prv_CalculateMotorStepsFromCdeg(&motor1, delta_cdeg),
-        MY_CONTROLLER_MOTOR1_STEP_SCALE_NUM,
-        MY_CONTROLLER_MOTOR1_STEP_SCALE_DEN);
-    hz = prv_TrapVelToHz(s_traj1.v_cur_dps, steps_per_turn);
-    TMC2209_Stop(&motor1);
-    if (steps > 0U)
-    {
-        (void)TMC2209_MoveSteps(
-            &motor1, steps,
-            prv_GetThreeMotorDirection(delta_cdeg, MY_CONTROLLER_MOTOR1_FORWARD_DIR),
-            hz);
-    }
-
-    /* --- Motor 2 --- */
-    steps_per_turn = (uint32_t)(((uint64_t)motor2.steps_per_rev *
-                                 (uint64_t)motor2.microstep *
-                                 MY_CONTROLLER_MOTOR2_STEP_SCALE_NUM) /
-                                MY_CONTROLLER_MOTOR2_STEP_SCALE_DEN);
-    prev_pos_deg = s_traj2.current_pos;
-    new_pos_deg = Traj_Update(&s_traj2, MY_CONTROLLER_TRAP_DT_S);
-    delta_cdeg = (int32_t)((new_pos_deg - prev_pos_deg) * 100.0f);
-    steps = prv_ScaleMotorSteps(
-        prv_CalculateMotorStepsFromCdeg(&motor2, delta_cdeg),
-        MY_CONTROLLER_MOTOR2_STEP_SCALE_NUM,
-        MY_CONTROLLER_MOTOR2_STEP_SCALE_DEN);
-    hz = prv_TrapVelToHz(s_traj2.v_cur_dps, steps_per_turn);
-    TMC2209_Stop(&motor2);
-    if (steps > 0U)
-    {
-        (void)TMC2209_MoveSteps(
-            &motor2, steps,
-            prv_GetThreeMotorDirection(delta_cdeg, MY_CONTROLLER_MOTOR2_FORWARD_DIR),
-            hz);
-    }
-
-    /* --- Motor 3 --- */
-    steps_per_turn = (uint32_t)(((uint64_t)motor3.steps_per_rev *
-                                 (uint64_t)motor3.microstep *
-                                 MY_CONTROLLER_MOTOR3_STEP_SCALE_NUM) /
-                                MY_CONTROLLER_MOTOR3_STEP_SCALE_DEN);
-    prev_pos_deg = s_traj3.current_pos;
-    new_pos_deg = Traj_Update(&s_traj3, MY_CONTROLLER_TRAP_DT_S);
-    delta_cdeg = (int32_t)((new_pos_deg - prev_pos_deg) * 100.0f);
-    steps = prv_ScaleMotorSteps(
-        prv_CalculateMotorStepsFromCdeg(&motor3, delta_cdeg),
-        MY_CONTROLLER_MOTOR3_STEP_SCALE_NUM,
-        MY_CONTROLLER_MOTOR3_STEP_SCALE_DEN);
-    hz = prv_TrapVelToHz(s_traj3.v_cur_dps, steps_per_turn);
-    TMC2209_Stop(&motor3);
-    if (steps > 0U)
-    {
-        (void)TMC2209_MoveSteps(
-            &motor3, steps,
-            prv_GetThreeMotorDirection(delta_cdeg, MY_CONTROLLER_MOTOR3_FORWARD_DIR),
-            hz);
-    }
-
-    /* Kiểm tra tất cả quỹ đạo đã kết thúc. */
-    if (Traj_IsDone(&s_traj1) &&
-        Traj_IsDone(&s_traj2) &&
-        Traj_IsDone(&s_traj3))
+    if (!prv_TrapProcessAxis(&motor1, &s_traj1, 0U) ||
+        !prv_TrapProcessAxis(&motor2, &s_traj2, 1U) ||
+        !prv_TrapProcessAxis(&motor3, &s_traj3, 2U))
     {
         prv_StopThreeMotors();
+        s_trap_failed = true;
         s_trap_active = false;
     }
 }
@@ -1570,7 +1569,7 @@ MyController_Status_t MyController_FinishTrapMove(
         return MY_CONTROLLER_ERR_NULL_PTR;
     }
 
-    if (s_trap_active == true)
+    if ((s_trap_active == true) || s_trap_failed)
     {
         return MY_CONTROLLER_ERR_MOTOR;
     }

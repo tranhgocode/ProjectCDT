@@ -944,3 +944,39 @@ Flash. Lưu hoặc đọc Home không phát STEP, và không đổi gốc lệnh
 trong Flash là đích di chuyển đã lưu, còn vị trí khi khởi động cần xác lập
 riêng. Sau khi mất phản hồi của `$H`, PC đọc lại bằng `GET` trước khi dùng
 đích Home đã lưu. Chế độ chỉ đo giữ cách phát `$S` hiện tại.
+
+# 23. Chẩn đoán STEP của Motor 1 qua USB
+
+`STEP1?\n` đọc TMC2209 của Motor 1 qua USART3 và lấy một mẫu AS5600. Lệnh
+chỉ đọc, dùng trong firmware điều khiển (`MY_APP_SENSOR_MONITOR_ONLY=0`).
+Gửi từng dòng khi robot đứng yên và chờ phản hồi trước khi gửi dòng tiếp.
+
+```text
+step1,select=1,mres=4,mscnt=768,as1=0.00,as1_raw=1932,as1_st=0
+```
+
+- `select=1,mres=4` xác nhận driver đang dùng microstep 1/16 qua thanh ghi.
+  Với `select=0`, mức microstep do chân MS1/MS2 quyết định.
+- `mscnt` là chỉ số trong chu kỳ điện của driver, từ 0 đến 1023.
+- `as1` là độ ở đầu ra khớp tương đối với gốc cảm biến hiện tại.
+  `as1_raw` là mã 12-bit. Dùng hai giá trị này khi `as1_st=0`.
+- `step1,error=BUSY` báo lệnh đến khi có chuyển động hoặc hàng đợi chưa rỗng.
+  `step1,error=UART,reg=...,status=...` báo lỗi khi đọc thanh ghi. Địa chỉ
+  thập phân `0`, `108`, `106` lần lượt là GCONF, CHOPCONF và MSCNT. Mã
+  trạng thái `1` là lỗi giao tiếp hoặc sai khung, `2` là timeout, `3` là CRC.
+
+Đóng các chương trình khác đang giữ COM. Mở terminal serial với cổng của
+STM32, thay `COM16` bằng cổng thực tế nếu khác.
+
+```powershell
+python -m serial.tools.miniterm COM16 115200 --eol LF
+```
+
+1. Tại tư thế gốc lệnh đã xác nhận của cả ba trục, gửi `STEP1?` và lưu dòng
+   phản hồi. Xác nhận `select=1,mres=4,as1_st=0` trước khi thử chuyển động.
+2. Nếu khớp có khoảng hở để thử theo chiều dương, gửi `$M,1,50,0,0` và
+   đợi `$D,1,50,0,0`. Đây là góc đích tuyệt đối `(+0,50°, 0°, 0°)`.
+3. Khi robot đứng yên, gửi lại `STEP1?` và so sánh hai dòng phản hồi.
+   Với 20 cạnh STEP cùng chiều ở mức 1/16, `mscnt` dự kiến dịch 320 đơn vị
+   theo một trong hai chiều, có tính quay vòng qua 1024. So sánh thêm
+   chênh lệch `as1` để kiểm tra góc quay thực tế.

@@ -143,6 +143,9 @@ void my_app_process(void)
 /** @brief Maximum measured error from the last commanded pose to save Home. */
 #define MY_APP_HOME_POSITION_TOLERANCE_CDEG 100
 
+/** @brief Lệnh USB đọc trạng thái STEP của Motor 1 khi đứng yên. */
+#define MY_APP_STEP1_QUERY "STEP1?"
+
 /* ============================================================================
  * Private typedef
  * ============================================================================ */
@@ -289,6 +292,60 @@ static void s_reset(void)
     s_tx_len    = 0U;
 }
 
+static bool prv_HandleStep1Query(const char *line, bool received_during_motion)
+{
+    if (strcmp(line, MY_APP_STEP1_QUERY) != 0)
+    {
+        return false;
+    }
+    if (received_during_motion || (s_app_state != MY_APP_STATE_IDLE) ||
+        !MyQueue_IsEmpty())
+    {
+        Command_UsbSendText("step1,error=BUSY\r\n");
+        return true;
+    }
+    if (!Command_UsbIsReady())
+    {
+        return true;
+    }
+
+    uint32_t gconf;
+    uint32_t chopconf;
+    uint32_t mscnt;
+    const uint8_t registers[] = {TMC2209_REG_GCONF, TMC2209_REG_CHOPCONF,
+                                 TMC2209_REG_MSCNT};
+    uint32_t *const values[] = {&gconf, &chopconf, &mscnt};
+    s_reset();
+    for (uint8_t i = 0U; i < sizeof(registers); i++)
+    {
+        TMC2209_StatusTypeDef status =
+            TMC2209_ReadReg(&motor1, registers[i], values[i]);
+        if (status != TMC2209_OK)
+        {
+            s_text("step1,error=UART,reg="); s_uint(registers[i]);
+            s_text(",status="); s_uint((uint32_t)status);
+            s_text("\r\n");
+            s_flush();
+            return true;
+        }
+    }
+
+    MyController_ThreeSensorReadout_t sensor;
+    (void)MyController_ReadThreeSensors(&sensor);
+    s_text("step1,select=");
+    s_uint((gconf & TMC2209_GCONF_MSTEP_REG_SELECT) != 0U);
+    s_text(",mres=");
+    s_uint((chopconf >> TMC2209_CHOPCONF_MRES_SHIFT) &
+           TMC2209_CHOPCONF_MRES_MASK);
+    s_text(",mscnt="); s_uint(mscnt & TMC2209_MSCNT_MASK);
+    s_text(",as1="); s_angle(sensor.sensor1_angle_cdeg);
+    s_text(",as1_raw="); s_uint(sensor.sensor1_raw_angle);
+    s_text(",as1_st="); s_int(sensor.sensor1_status);
+    s_text("\r\n");
+    s_flush();
+    return true;
+}
+
 /* ============================================================================
  * Private function prototypes
  * ============================================================================ */
@@ -355,6 +412,10 @@ static void my_app_process_idle(void)
         {
             continue;
         }
+        if (prv_HandleStep1Query(line, received_during_motion))
+        {
+            return;
+        }
 
         /* STOP (legacy) */
         if (Command_IsStopCommand((const uint8_t *)line, len))
@@ -415,6 +476,7 @@ static void my_app_process_traj(void)
     if (USB_RX_GetLine(line, sizeof(line)) != 0)
     {
         (void)prv_HandleHomeLine(line, true);
+        (void)prv_HandleStep1Query(line, true);
         len = (uint16_t)strlen(line);
         if (Command_IsStopCommand((const uint8_t *)line, len))
         {
@@ -443,7 +505,8 @@ static void my_app_process_trap(void)
     /* Cho phép STOP trong khi chạy. */
     if (USB_RX_GetLine(line, sizeof(line)) != 0)
     {
-        bool handled_home = prv_HandleHomeLine(line, true);
+        bool handled_query = prv_HandleHomeLine(line, true) ||
+                             prv_HandleStep1Query(line, true);
         len = (uint16_t)strlen(line);
         if (Command_IsStopCommand((const uint8_t *)line, len))
         {
@@ -452,7 +515,7 @@ static void my_app_process_trap(void)
             prv_SetMotionState(MY_APP_STATE_IDLE);
             return;
         }
-        if (!handled_home)
+        if (!handled_query)
         {
             Command_UsbSendText("ERR: busy, trap running\r\n");
         }

@@ -51,6 +51,11 @@ extern UART_HandleTypeDef   huart3;
 #define TMC2209_REG_DRV_STATUS  0x6FU
 #define TMC2209_REG_PWMCONF     0x70U
 #define TMC2209_REG_PWM_SCALE   0x71U
+
+#define TMC2209_GCONF_MSTEP_REG_SELECT (1UL << 7)
+#define TMC2209_CHOPCONF_MRES_SHIFT    24U
+#define TMC2209_CHOPCONF_MRES_MASK     0x0FUL
+#define TMC2209_MSCNT_MASK             0x03FFUL
  
 /* ============================================================================
  * UART DATAGRAM
@@ -141,12 +146,12 @@ typedef struct
     /* --- Trang thai --- */
     TMC2209_DirectionTypeDef direction;
     TMC2209_EnableTypeDef    enable_state;
-    TMC2209_StateTypeDef     state;
+    volatile TMC2209_StateTypeDef state; /* Main/ISR, đổi cấu hình khi timer dừng. */
  
     /* --- Toc do & vi tri --- */
     uint32_t speed_hz;          /* Tan so xung STEP hien tai (Hz) */
-    uint32_t target_steps;      /* So buoc can di */
-    uint32_t current_steps;     /* So buoc da di */
+    volatile uint32_t target_steps;  /* Main đặt khi dừng, callback kết thúc. */
+    volatile uint32_t current_steps; /* Callback đếm từng xung. */
     float    current_angle;     /* Goc hien tai (do) */
     float    target_angle;      /* Goc muc tieu (do) */
  

@@ -71,6 +71,8 @@ void Error_Handler(void);
 #define STEP_2_GPIO_Port GPIOA
 #define DIR_2_Pin GPIO_PIN_7
 #define DIR_2_GPIO_Port GPIOA
+#define SERVO_4_Pin GPIO_PIN_0
+#define SERVO_4_GPIO_Port GPIOB
 #define EN_3_Pin GPIO_PIN_5
 #define EN_3_GPIO_Port GPIOB
 #define STEP_3_Pin GPIO_PIN_6

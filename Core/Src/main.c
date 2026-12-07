@@ -103,12 +103,11 @@ int main(void)
   SystemClock_Config();
 
   /* USER CODE BEGIN SysInit */
-
+  USB_ForceReEnumeration();
   /* USER CODE END SysInit */
 
   /* Initialize all configured peripherals */
   MX_GPIO_Init();
-  USB_ForceReEnumeration();
   MX_USB_DEVICE_Init();
   MX_USART3_UART_Init();
   MX_TIM2_Init();
@@ -116,6 +115,7 @@ int main(void)
   MX_TIM4_Init();
   MX_I2C1_Init();
   MX_IWDG_Init();
+  MX_TIM1_Init();
   /* USER CODE BEGIN 2 */
   HAL_GPIO_WritePin(GPIOC, GPIO_PIN_13, GPIO_PIN_RESET);
   my_app_init();
